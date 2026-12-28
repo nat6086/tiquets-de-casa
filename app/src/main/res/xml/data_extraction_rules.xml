@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Les dades no van al núvol de Google sense que ho demaneu; en canviar de mòbil per cable sí que es transfereixen. -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="root" path="." /></cloud-backup>
+    <device-transfer><include domain="root" path="." /></device-transfer>
+</data-extraction-rules>

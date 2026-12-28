@@ -1,0 +1,9 @@
+.gradle/
+build/
+.idea/
+local.properties
+keystore/
+*.apk
+google-services.json
+firebase/node_modules/
+firebase/*.log

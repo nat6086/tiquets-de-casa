@@ -1,0 +1,86 @@
+rules_version = '2';
+// Tiquets de casa: cada família només pot accedir a les seves dades.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function house(h) { return /databases/$(db)/documents/houses/$(h); }
+    function isMember(h) { return signedIn() && exists(/databases/$(db)/documents/houses/$(h)/members/$(request.auth.uid)); }
+    function isOwner(h) { return signedIn() && get(house(h)).data.owner == request.auth.uid; }
+    function inviteDoc(c) { return /databases/$(db)/documents/invites/$(c); }
+
+    match /houses/{h} {
+      allow get: if isMember(h);
+      allow list, delete: if false;
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['name', 'owner', 'createdAt'])
+        && request.resource.data.owner == request.auth.uid && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.createdAt == request.time;
+      allow update: if isOwner(h) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+
+      match /members/{uid} {
+        // Cadascú pot comprovar si ja és membre; la resta de la llista només la veuen els membres.
+        allow get: if signedIn() && (request.auth.uid == uid || isMember(h));
+        allow list: if isMember(h);
+        allow create: if signedIn() && request.resource.data.name is string && request.resource.data.name.size() <= 80 && (
+          // La persona creadora, en el mateix lot que crea la casa.
+          (uid == request.auth.uid && !exists(house(h)) && getAfter(house(h)).data.owner == uid && request.resource.data.role == 'owner')
+          // Algú que ha reclamat una invitació vigent i a qui la persona creadora confirma.
+          || (isOwner(h) && uid != request.auth.uid && request.resource.data.role == 'member'
+              && exists(/databases/$(db)/documents/houses/$(h)/requests/$(uid))
+              && get(inviteDoc(request.resource.data.invite)).data.house == h
+              && get(inviteDoc(request.resource.data.invite)).data.claimedBy == uid
+              && get(inviteDoc(request.resource.data.invite)).data.status == 'claimed'
+              && getAfter(inviteDoc(request.resource.data.invite)).data.status == 'used'));
+        allow update: if false;
+        // Revocar (creadora) o marxar (membre). La creadora no es pot treure a si mateixa.
+        allow delete: if (isOwner(h) && uid != request.auth.uid) || (signedIn() && uid == request.auth.uid && resource.data.role != 'owner');
+      }
+
+      match /requests/{uid} {
+        allow read: if isOwner(h) || (signedIn() && request.auth.uid == uid);
+        allow create: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'invite', 'createdAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 80
+          // La invitació s'ha de reclamar en la mateixa operació.
+          && get(inviteDoc(request.resource.data.invite)).data.status == 'active'
+          && getAfter(inviteDoc(request.resource.data.invite)).data.claimedBy == uid
+          && getAfter(inviteDoc(request.resource.data.invite)).data.status == 'claimed'
+          && getAfter(inviteDoc(request.resource.data.invite)).data.house == h;
+        allow update: if false;
+        allow delete: if isOwner(h) || (signedIn() && request.auth.uid == uid);
+      }
+
+      match /records/{key} {
+        allow read: if isMember(h);
+        allow create, update: if isMember(h)
+          && request.resource.data.keys().hasOnly(['type', 'id', 'fields', 'clocks', 'by', 'at'])
+          && request.resource.data.type is string && request.resource.data.id is string
+          && key == request.resource.data.type + ':' + request.resource.data.id
+          && request.resource.data.fields is map && request.resource.data.fields.size() <= 60
+          && request.resource.data.clocks is map && request.resource.data.clocks.size() <= 60
+          && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
+        // Les eliminacions són lògiques perquè arribin a l'altre mòbil.
+        allow delete: if false;
+      }
+    }
+
+    match /invites/{code} {
+      // Cal conèixer el codi: no es poden llistar.
+      allow get: if signedIn();
+      allow list, delete: if false;
+      allow create: if signedIn() && code.size() >= 12 && isOwner(request.resource.data.house)
+        && request.resource.data.keys().hasOnly(['house', 'houseName', 'createdBy', 'createdAt', 'expiresAt', 'status', 'claimedBy'])
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.status == 'active' && request.resource.data.claimedBy == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt <= request.time + duration.value(49, 'h');
+      allow update: if signedIn() && (
+        // Reclamar-la: una sola vegada, dins de termini i només per a un mateix.
+        (resource.data.status == 'active' && resource.data.expiresAt > request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'claimedBy'])
+          && request.resource.data.status == 'claimed' && request.resource.data.claimedBy == request.auth.uid)
+        // La persona creadora la pot revocar o tancar.
+        || (isOwner(resource.data.house) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['revoked', 'used'] && resource.data.status in ['active', 'claimed']));
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
