@@ -11,21 +11,36 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-      - name: Clau de signatura propia (si n'hi ha)
-        env: { KEYSTORE: '${{ secrets.TDC_KEYSTORE_BASE64 }}' }
+      - name: Clau de signatura
+        env: { KEYSTORE: '${{ secrets.TDC_KEYSTORE_BASE64 }}', PASS: '${{ secrets.TDC_STORE_PASSWORD }}' }
         run: |
-          if [ -n "$KEYSTORE" ]; then mkdir -p keystore && echo "$KEYSTORE" | base64 -d > keystore/tdc.jks
-          else echo "::warning::Sense clau propia, aquesta APK NO es podra actualitzar sense desinstal-lar. Vegeu docs/COMPILAR.md"; fi
+          mkdir -p keystore
+          if [ -n "$KEYSTORE" ] && [ -n "$PASS" ]; then
+            printf %s "$KEYSTORE" | tr -d '[:space:]' | base64 -d > keystore/tdc.jks || { echo "::error::TDC_KEYSTORE_BASE64 no es valid: torneu a enganxar tot el fitxer"; exit 1; }
+            PASS=$(printf %s "$PASS" | tr -d '[:space:]')
+            FP=$(keytool -exportcert -keystore keystore/tdc.jks -alias tdc -storepass "$PASS" 2>/dev/null | sha256sum | cut -d' ' -f1)
+            [ "$FP" = "$(cat app/certificat.sha256)" ] || { echo "::error::La clau o la contrasenya no son les de Tiquets de casa"; exit 1; }
+            echo "Clau permanent correcta"; echo "NOM=TiquetsDeCasa-APK" >> "$GITHUB_ENV"
+          elif [ -n "$KEYSTORE$PASS" ]; then echo "::error::Falta un dels dos secrets: TDC_KEYSTORE_BASE64 o TDC_STORE_PASSWORD"; exit 1
+          else
+            PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore keystore/tdc.jks -alias tdc -keyalg RSA -keysize 2048 -validity 30 -storepass "$PASS" -dname "CN=TEMPORAL"
+            echo "::warning::Sense els secrets de la clau: APK TEMPORAL, nomes per provar. Vegeu docs/SIGNATURA.md"; echo "NOM=TEMPORAL-no-installar" >> "$GITHUB_ENV"
+          fi
+          echo "::add-mask::$PASS"; echo "TDC_STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
       - run: chmod +x gradlew
       - name: Proves (logica i Room)
         run: ./gradlew testDebugUnitTest --stacktrace
       - name: APK
-        env: { TDC_STORE_PASSWORD: '${{ secrets.TDC_STORE_PASSWORD }}' }
+        run: ./gradlew assembleRelease --stacktrace
+      - name: Comprovar la signatura
         run: |
-          [ -f keystore/tdc.jks ] || unset TDC_STORE_PASSWORD
-          ./gradlew assembleRelease --stacktrace
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner
+          "$SIGNER" verify --verbose --print-certs app/build/outputs/apk/release/*.apk | tee signatura.txt
+          if [ "$NOM" = TiquetsDeCasa-APK ]; then grep -q "SHA-256 digest: $(cat app/certificat.sha256)" signatura.txt || { echo "::error::L'APK no esta signada amb la clau permanent"; exit 1; }; echo "SIGNADA AMB LA CLAU PERMANENT"
+          else grep -q "CN=TEMPORAL" signatura.txt; fi
       - uses: actions/upload-artifact@v4
-        with: { name: TiquetsDeCasa-APK, path: app/build/outputs/apk/release/*.apk }
+        with: { name: '${{ env.NOM }}', path: app/build/outputs/apk/release/*.apk }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: informes, path: "app/build/reports/tests\napp/schemas" }

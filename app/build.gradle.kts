@@ -26,15 +26,15 @@ android {
         applicationId = "cat.tiquetsdecasa"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1"
+        versionCode = 22
+        versionName = "2.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         listOf("FB_PROJECT", "FB_APP", "FB_KEY").forEachIndexed { i, k -> buildConfigField("String", k, "\"${firebaseConfig[i]}\"") }
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     // Clau pròpia opcional: si hi ha keystore/tdc.jks i les variables, les APK successives es poden actualitzar sense perdre dades.
     val ks = rootProject.file("keystore/tdc.jks")
-    val ksPass = System.getenv("TDC_STORE_PASSWORD")
+    val ksPass = System.getenv("TDC_STORE_PASSWORD")?.trim()?.takeIf { it.isNotEmpty() }
     if (ks.exists() && ksPass != null) signingConfigs.create("propi") { storeFile = ks; storePassword = ksPass; keyAlias = System.getenv("TDC_KEY_ALIAS") ?: "tdc"; keyPassword = System.getenv("TDC_KEY_PASSWORD") ?: ksPass }
     buildTypes {
         val own = signingConfigs.findByName("propi")

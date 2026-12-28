@@ -9,7 +9,8 @@
 - [x] Fase 6. Exportacions, còpies, 68 proves superades, documentació, APK
 
 ## Falta
-- [ ] Crear la clau de signatura pròpia (docs/COMPILAR.md)
+- [x] Clau de signatura permanent (docs/SIGNATURA.md)
+- [ ] Posar els dos secrets a GitHub
 - [ ] Desar `app/schemas/…/1.json` al repositori
 - [ ] Publicar les regles al projecte real (docs/FIREBASE.md)
 - [ ] Provar-la en un mòbil i amb dos (llista a docs/PROVES.md)

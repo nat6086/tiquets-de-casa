@@ -11,19 +11,20 @@ jobs:
         run: |
           RUN=$(gh run list --workflow build.yml --branch main --commit "$GITHUB_SHA" --status success --json databaseId --jq '.[0].databaseId')
           [ -n "$RUN" ] || { echo "::error::Aquest commit no te cap compilacio amb totes les proves superades"; exit 1; }
-          gh run download "$RUN" -n TiquetsDeCasa-APK -D apk
+          gh run download "$RUN" -n TiquetsDeCasa-APK -D apk || { echo "::error::No hi ha cap APK signada amb la clau permanent. Vegeu docs/SIGNATURA.md"; exit 1; }
           TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
           V=$("$TOOLS/aapt2" dump badging apk/*.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1); [ -n "$V" ] || exit 1
           F="TiquetsDeCasa-$V.apk"; mv apk/*.apk "$F"
           "$TOOLS/aapt2" dump badging "$F" | grep -E "^package|dkVersion|^application-label:|native-code"
           "$TOOLS/apksigner" verify --print-certs "$F" | grep -E "Signer|DN|SHA-256"
           sha256sum "$F"
+          "$TOOLS/apksigner" verify --print-certs "$F" | grep -q "$(gh api "repos/$GH_REPO/contents/app/certificat.sha256?ref=$GITHUB_SHA" --jq .content | base64 -d)" || { echo "::error::Signatura incorrecta"; exit 1; }
           cat > notes.md <<'N'
           Aplicació Android de despeses familiars i compra compartida. Cal Android 8 o posterior.
 
           - Superades les proves automàtiques; encara no s'ha validat en telèfons físics.
-          - **Signatura temporal:** la versió següent no es podrà instal·lar a sobre. Feu una còpia de seguretat abans d'actualitzar.
-          - Si teniu la versió 2.0, feu una còpia i desinstal·leu-la abans.
+          - Signada amb la clau permanent: les versions següents s'instal·len a sobre i conserven les dades.
+          - Si teniu la 2.0 o la 2.1 (signatura temporal), feu una còpia, desinstal·leu-la, instal·leu aquesta i restaureu la còpia. Només cal aquesta vegada.
           N
           sed -i 's/^          //' notes.md
           gh release create "v$V" "$F" --target "$GITHUB_SHA" --prerelease --title "Tiquets de casa $V" --notes-file notes.md
