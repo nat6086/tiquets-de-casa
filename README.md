@@ -1,8 +1,8 @@
-# Tiquets de casa 2.0
+# Tiquets de casa 2.1
 
 Aplicació Android per a despeses familiars, compra compartida i estalvi. Kotlin, Jetpack Compose, Room, OCR local i sincronització opcional amb Firebase.
 
-> **Estat:** l'APK compila i totes les proves automàtiques passen a GitHub Actions, però **encara no s'ha provat en cap mòbil**. Detall a [docs/PROVES.md](docs/PROVES.md).
+> **Estat:** l'APK compila i totes les proves automàtiques passen a GitHub Actions, també dins d'un emulador d'Android, però **encara no s'ha provat en cap telèfon físic**. Detall a [docs/PROVES.md](docs/PROVES.md).
 
 | Vull… | Document |
 |---|---|

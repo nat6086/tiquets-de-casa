@@ -1,18 +1,24 @@
 # Informe de proves (28/12/2026)
 
-## Executat i superat
+## Executat i superat (versió 2.1)
 | Què | Resultat |
 |---|---|
-| Compilació de l'APK (GitHub Actions, execució 52322414785) | Correcta |
 | Proves de lògica (`CoreTest`, `SyncTest`) | 44 de 44 |
 | Repositori amb Room i SQLite (`RepoRoomTest`, Robolectric) | 6 de 6 |
-| Regles de Firestore a l'emulador (`rules.test.js`) | 10 de 10 |
-| Excel obert amb LibreOffice i openpyxl; QR d'invitació codificat i descodificat | Correcte |
+| Regles de Firestore a l'emulador (`rules.test.js`) | 13 de 13 |
+| Dos mòbils contra l'emulador de Firebase (`SyncDeviceTest`) | 4 de 4 |
+| Aplicació oberta en un emulador d'Android 14 (`AppSmokeTest`) | 1 d'1 |
+
+`SyncDeviceTest` fa servir el codi real de l'aplicació, dues bases de dades Room, dos comptes, les regles reals i el mode avió de l'emulador. Comprova: invitació amb QR generat i llegit, confirmació, un sol ús, revocació, edicions simultànies, tiquet duplicat, feina sense connexió, desvinculació i revocació sense connexió, aïllament entre cases, bloqueig de còpies d'una altra casa i retorn de la creadora.
+
+`AppSmokeTest` passa per les cinc seccions i tots els apartats de configuració, desa una despesa i comprova que hi és després de recrear la pantalla.
 
 ## NO provat
-- Cap pantalla en un mòbil: disseny, càmera, OCR, veu, notificacions, PDF, TalkBack, lletra gran i tauletes.
-- Sincronització entre dos mòbils reals amb Firebase.
-- **Tiquets reals.** El lector s'ha provat amb textos escrits a mà que imiten el format de diversos establiments.
+- El projecte real `tiquets-de-casa`: les proves fan servir l'emulador oficial, no els vostres servidors.
+- Dos telèfons físics: les proves simulen els dos mòbils dins d'un mateix emulador.
+- La càmera (tiquets i QR), l'OCR, la veu, les notificacions, TalkBack, la lletra gran i les tauletes. Ningú no ha revisat visualment les pantalles.
+- **Tiquets reals.**
+- L'enviament en segon pla amb l'aplicació tancada (WorkManager).
 
 ## Les 30 proves demanades
 | Núm. | Estat | On |
@@ -22,9 +28,9 @@
 | 11–14 pressupost, ritme, mesos i mitjanes | Superades | CoreTest |
 | 15–17 despeses formiga | Superades | CoreTest |
 | 18–21 plantilles, supermercats, productes sense preu | Superades | CoreTest |
-| 22 sense internet | Superada; falta el mòbil | SyncTest, RepoCases |
+| 22 sense internet | Superada en mode avió, a l'emulador | SyncTest, RepoCases |
 | 23 tancar i reobrir | Superada amb Room | RepoCases |
-| 24–26 dos usuaris, edicions simultànies, mateix tiquet | Superades amb servidor simulat; pendent amb dos mòbils | SyncTest, RepoCases |
+| 24–26 dos usuaris, edicions simultànies, mateix tiquet | Superades contra l'emulador de Firebase | SyncTest, SyncDeviceTest |
 | 27 restaurar còpia | Superada amb Room | SyncTest, RepoCases |
 | 28 gràfiques i dades | Superada (430 despeses aleatòries) | CoreTest |
 | 29 aïllament entre famílies | Superada a l'emulador | rules.test.js |

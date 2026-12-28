@@ -1,35 +1,55 @@
-# Configurar Firebase i vincular dos mòbils
+# Firebase: posar-ho en marxa
 
-L'aplicació funciona sencera sense això. Només cal per compartir dades entre dos mòbils.
-El pla Spark no demana cap mètode de pagament i inclou una quota gratuïta de Firestore (consulteu els límits vigents a https://firebase.google.com/pricing). Ho fa **una sola persona**.
+Projecte: `tiquets-de-casa`. Paquet: `cat.tiquetsdecasa`. Tot funciona amb el pla gratuït **Spark**: només es fan servir Authentication (correu i contrasenya) i Firestore. Sense Storage, sense Cloud Functions i sense targeta. Si se superés la quota gratuïta, la sincronització s'aturaria fins que es renovés, però l'aplicació continuaria funcionant al mòbil.
 
-## 1. Crear el projecte
-1. A https://console.firebase.google.com, *Afegir projecte*. Desactiveu Analytics: no es fa servir.
-2. *Authentication → Començar → Correu electrònic/contrasenya → Activar*.
-3. *Firestore Database → Crear base de dades*, mode **producció**. Regió recomanada: `europe-southwest1` (Madrid).
-4. A la pestanya *Regles*, substituïu-ho tot pel contingut de `firebase/firestore.rules` i premeu *Publicar*.
-5. *Configuració del projecte → Afegir aplicació → Android*, amb el paquet `cat.tiquetsdecasa`. Baixeu `google-services.json`.
+## 1. Publicar les regles (obligatori, una vegada)
 
-Recomanat (menys emmagatzematge): `cd firebase && npm install && npx firebase login && npx firebase deploy --only firestore --project EL_VOSTRE_PROJECTE`. Publica les regles i els índexs.
+Sense aquest pas la sincronització no funciona. Trieu una opció:
 
-No cal tornar a compilar: el fitxer s'importa des de l'aplicació. No conté cap contrasenya; la protecció la donen les regles.
+**A. Des del navegador**
+1. Obriu https://console.firebase.google.com/project/tiquets-de-casa/firestore/rules
+2. Esborreu-ho tot i enganxeu-hi el contingut de `firebase/firestore.rules`.
+3. Premeu *Publicar*.
 
-## 2. Primer mòbil: crear la casa
-1. Passeu-hi `google-services.json`.
-2. *Configuració → Casa compartida → Importar la configuració*.
-3. Creeu un compte amb correu i contrasenya, i premeu *Crear la casa*.
-4. *Convidar → Crear una invitació*. Surt un QR i un codi.
+**B. Amb un script** (cal Node.js 20 o posterior): obriu `firebase/publicar.bat` a Windows, o `firebase/publicar.sh` a Mac i Linux. S'obre el navegador, inicieu la sessió i publica les regles i els índexs.
 
-## 3. Segon mòbil: unir-s'hi
-1. Instal·leu la **mateixa APK**.
-2. *Configuració → Perfil*: trieu qui fa servir aquest mòbil.
-3. *Casa compartida → Escanejar el QR*. El QR ja porta la configuració. Creeu un altre compte i premeu *Demanar l'entrada*.
-4. Al primer mòbil, premeu *Actualitzar* i *Confirmar*.
+**Índexs:** no cal crear-ne cap; Firestore ja fa sol els que necessiten les consultes. `firestore.indexes.json` només evita indexar camps que no es consulten mai i estalvia espai. És opcional i només es publica amb l'opció B.
 
-Abans d'unir les dades, cada mòbil fa una còpia automàtica.
+## 2. Configuració dins de l'aplicació
 
-## Servei d'invitacions
-No cal cap servidor ni Cloud Functions: ho garanteixen les regles de Firestore. La invitació caduca en 24 hores, es pot revocar, només la pot reclamar una persona i no dona accés fins que la creadora confirma. El codi curt escrit a mà només serveix si el segon mòbil ja té importat `google-services.json`; amb el QR no cal.
+- Si l'APK s'ha compilat amb el vostre `google-services.json`, ja està: aneu al pas 3.
+- Si no, al **primer mòbil**: *Configuració → Casa compartida → Importar la configuració* i trieu el fitxer. El segon la rep amb el QR.
 
-## Provar les regles
-`cd firebase && npm install && npm test` (cal Java 21 i Node 22). També s'executen soles a GitHub Actions.
+Perquè l'APK la porti incorporada:
+- **Android Studio:** el fitxer ha de ser a `app/google-services.json`.
+- **GitHub:** *Settings → Secrets and variables → Actions → New repository secret*, amb el nom `TDC_GOOGLE_SERVICES` i tot el contingut del fitxer. Després, torneu a executar *APK i proves*.
+
+El fitxer no conté contrasenyes ni claus privades: identifica el projecte, i qui protegeix les dades són les regles. Tot i així, no el pugeu a un repositori públic, perquè qualsevol podria crear comptes al vostre projecte i gastar-ne la quota.
+
+## 3. Vincular els dos mòbils
+
+1. **Primer mòbil:** *Casa compartida* → crear un compte → *Crear la casa*. Trieu si voleu compartir les dades que ja hi ha.
+2. *Convidar → Crear una invitació*.
+3. **Segon mòbil**, amb la mateixa APK: *Escanejar el QR* → crear **un altre** compte → *Demanar l'entrada*.
+4. **Primer mòbil:** *Actualitzar → Confirmar*.
+
+La invitació caduca en 24 hores, és d'un sol ús i es pot revocar. El codi curt escrit a mà només serveix si el segon mòbil ja té la configuració.
+
+## Canviar de casa o desvincular-se
+
+- **Desvincular** funciona sense connexió. El mòbil deixa de sincronitzar a l'instant i la baixa s'envia sola quan torna la xarxa, encara que es reiniciï.
+- **Revocar un membre sense connexió** queda pendent i es mostra com a *Baixa pendent*. Fins que no s'enviï, aquella persona encara hi té accés.
+- **La persona creadora** no es dona de baixa: pot tornar amb *Tornar a vincular*.
+- **Dades d'una casa anterior:** en entrar en una altra, l'aplicació pregunta què fer-ne. Per defecte no passen: es treuen del mòbil i queden en una còpia automàtica. Una còpia d'una casa no es pot restaurar mentre s'està vinculat a una altra.
+
+## Missatges habituals
+
+| Missatge | Què vol dir |
+|---|---|
+| Firebase ha denegat l'accés | Les regles no estan publicades, o la invitació ja no és vigent |
+| Ja no teniu accés a aquesta casa | Us han revocat; les dades del mòbil es conserven |
+| Sense connexió | Tot queda desat i s'enviarà més tard |
+
+## Proves
+
+`cd firebase && npm install && npm test` (Java 21 i Node 20 o posterior). A GitHub s'executen soles, juntament amb la prova de dos mòbils.
