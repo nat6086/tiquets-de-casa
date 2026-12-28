@@ -38,7 +38,11 @@ android {
     lint { abortOnError = false }
 }
 
-ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    // En Java, els DAO que hereten de TableDao<T> xoquen pels comodins de List<? extends T>.
+    arg("room.generateKotlin", "true")
+}
 
 dependencies {
     implementation(platform(libs.compose.bom))
