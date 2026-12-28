@@ -43,6 +43,9 @@ object TextMatch {
     /** Mateix producte genèric: coincideixen totes les paraules significatives. "Llet d'ametlles" no és "Llet". */
     fun same(a: String, b: String): Boolean { val x = core(a); val y = core(b); return x.isNotEmpty() && x.all { p -> y.any { tokenEq(p, it) } } && y.all { p -> x.any { tokenEq(p, it) } } }
 
+    /** Clau per reconèixer el mateix producte escrit en singular o plural, en català o castellà i en qualsevol ordre. */
+    fun key(name: String): Set<String> = tokens(name).map { if (it.length > 3 && it.endsWith("es")) it.dropLast(2) + "a" else if (it.length > 3 && it.endsWith("s")) it.dropLast(1) else it }.toSet()
+
     private fun tokenEq(a: String, b: String): Boolean = a == b || (minOf(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)))
 
     /** 0..1. La primera paraula de [wanted] (el nom del producte) ha de ser present. */

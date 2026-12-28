@@ -27,11 +27,12 @@ import androidx.compose.ui.unit.dp
 import cat.tiquetsdecasa.core.*
 
 /** El menú central demana el focus del camp ràpid. */
-object ShoppingFocus { var request by mutableStateOf(false) }
+object ShoppingFocus { var request by mutableStateOf(false); /** Torna a la pestanya de la compra activa sense obrir el teclat. */ var showList by mutableStateOf(false) }
 
 @Composable fun ShoppingScreen(ui: Ui) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(ShoppingFocus.request) { if (ShoppingFocus.request) tab = 0 }
+    LaunchedEffect(ShoppingFocus.showList) { if (ShoppingFocus.showList) { tab = 0; ShoppingFocus.showList = false } }
     Column {
         ScrollableTabRow(tab, edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.background) { listOf("Compra activa", "Plantilles", "Compres pendents", "Preus").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
         when (tab) { 0 -> ActiveList(ui); 1 -> TemplatesTab(ui); 2 -> WishesTab(ui); else -> PricesTab(ui) }

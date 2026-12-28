@@ -37,7 +37,11 @@ object Types {
 class HybridClock(private val device: String, private val now: () -> Long = System::currentTimeMillis) {
     private var last = 0L; private var n = 0
     @Synchronized fun next(): String { val t = now(); if (t > last) { last = t; n = 0 } else n++; return stamp(last, n, device) }
-    @Synchronized fun observe(clock: String) { clock.substringBefore('-').toLongOrNull()?.let { if (it > last && it < now() + 86_400_000) { last = it; n = clock.split('-').getOrNull(1)?.toIntOrNull() ?: 0 } } }
+    @Synchronized fun observe(clock: String) {
+        val t = clock.substringBefore('-').toLongOrNull() ?: return; val k = clock.split('-').getOrNull(1)?.toIntOrNull() ?: 0
+        // Es compara l'hora i, si és la mateixa, el comptador: el rellotge propi ha de quedar sempre per sobre del rebut.
+        if ((t > last || t == last && k > n) && t < now() + 86_400_000) { last = t; n = k }
+    }
     companion object {
         const val ZERO = "0000000000000-00000-seed"
         fun stamp(t: Long, n: Int, device: String) = "%013d-%05d-%s".format(java.util.Locale.ROOT, t, n, device)

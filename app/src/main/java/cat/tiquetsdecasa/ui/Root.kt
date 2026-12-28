@@ -137,6 +137,7 @@ private val tabs = listOf(Tab("home", "Inici", Icons.Default.Home), Tab("shoppin
             composable("review/{id}") { b -> EditReceiptScreen(ui, b.arguments?.getString("id").orEmpty()) }
             composable("scan") { ScanScreen(ui, scan) }
             composable("template/{id}") { TemplateScreen(ui, it.arguments?.getString("id").orEmpty()) }
+            composable("import") { ImportScreen(ui) }
             composable("product/{id}") { ProductScreen(ui, it.arguments?.getString("id").orEmpty()) }
             composable("lists") { ListHistoryScreen(ui) }
             composable("settings") { SettingsScreen(ui, "") }
@@ -154,6 +155,6 @@ private val tabs = listOf(Tab("home", "Inici", Icons.Default.Home), Tab("shoppin
         }
     }
 }
-@Composable private fun AddRow(icon: ImageVector, text: String, onClick: () -> Unit) {
+@Composable fun AddRow(icon: ImageVector, text: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Text(text, style = MaterialTheme.typography.bodyLarge) }
 }

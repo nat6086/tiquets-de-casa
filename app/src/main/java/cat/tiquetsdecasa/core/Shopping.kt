@@ -8,8 +8,44 @@ import kotlinx.serialization.json.Json
 object Shopping {
     enum class OnDuplicate(val label: String) { MAX("Quedar-se la quantitat més gran"), SUM("Sumar les quantitats"), SKIP("No tocar els que ja hi són") }
 
-    fun find(items: List<ShoppingItem>, name: String, productId: String?): ShoppingItem? =
-        items.firstOrNull { !it.bought && ((productId != null && it.productId == productId && TextMatch.tokens(it.name) == TextMatch.tokens(name)) || TextMatch.tokens(it.name).let { t -> t.isNotEmpty() && t == TextMatch.tokens(name) }) }
+    /** Mateix producte pendent a la llista. Si n'hi ha més d'un, prefereix el que té una unitat compatible amb [unit]. */
+    fun find(items: List<ShoppingItem>, name: String, productId: String?, unit: MeasureUnit? = null): ShoppingItem? {
+        val k = TextMatch.key(name); if (k.isEmpty()) return null
+        val same = items.filter { !it.bought && TextMatch.key(it.name) == k }
+        return same.firstOrNull { unit == null || Units.convert(1.0, unit, it.unit) != null } ?: same.firstOrNull()
+    }
+
+    /** [sources]: noms de les plantilles d'on surt. [mixed]: el mateix producte també hi és amb una unitat que no es pot sumar. */
+    data class Combined(val item: TemplateItem, val sources: List<String>, val mixed: Boolean = false)
+
+    /** Uneix productes iguals sumant quantitats convertibles (600 g + 1 kg = 1,6 kg). Mai no suma unitats incompatibles. */
+    fun combine(items: List<TemplateItem>, templateName: (String) -> String = { "" }): List<Combined> {
+        val out = mutableListOf<Combined>()
+        items.forEach { t ->
+            val k = TextMatch.key(t.name); val src = templateName(t.templateId).takeIf { it.isNotBlank() }
+            val i = out.indexOfFirst { o -> k.isNotEmpty() && TextMatch.key(o.item.name) == k && (o.item.qty == 0.0 || t.qty == 0.0 || Units.convert(1.0, t.unit, o.item.unit) != null) }
+            if (i < 0) { out += Combined(t, listOfNotNull(src)); return@forEach }
+            val o = out[i].item
+            val (q, u) = when { t.qty == 0.0 -> o.qty to o.unit; o.qty == 0.0 -> t.qty to t.unit; else -> o.qty + Units.convert(t.qty, t.unit, o.unit)!! to o.unit }
+            val big = when { u == MeasureUnit.G && q >= 1000 -> q / 1000 to MeasureUnit.KG; u == MeasureUnit.ML && q >= 1000 -> q / 1000 to MeasureUnit.L; else -> q to u }
+            out[i] = out[i].copy(item = o.copy(qty = Math.round(big.first * 1e6) / 1e6, unit = big.second, enabled = o.enabled || t.enabled, notes = listOf(o.notes, t.notes).filter { it.isNotBlank() }.distinct().joinToString(" · ")), sources = (out[i].sources + listOfNotNull(src)).distinct())
+        }
+        return out.map { o -> o.copy(mixed = out.count { TextMatch.key(it.item.name) == TextMatch.key(o.item.name) } > 1) }
+    }
+
+    /** Diverses plantilles → una sola compra. Només compten els productes seleccionats de cadascuna. */
+    fun combineTemplates(s: Snapshot, ids: List<String>): List<Combined> {
+        val names = s.templates.associate { it.id to it.name }
+        return combine(ids.flatMap { id -> s.templateItems.filter { it.templateId == id && it.enabled }.sortedBy { it.sort } }) { names[it].orEmpty() }.sortedBy { Sections.order(it.item.section) }
+    }
+
+    /** Llista nova només amb [chosen]; l'actual s'arxiva i es pot consultar a Compres anteriors. */
+    fun startNew(s: Snapshot, chosen: List<TemplateItem>, me: String?, now: Long): List<Synced> {
+        val old = s.activeList
+        val base = if (old == null) listOf<Synced>(ShoppingList(Ids.new(), "Compra de casa", createdAt = now)) else finish(s, old, false, now)
+        val list = base.filterIsInstance<ShoppingList>().last { it.status == ListStatus.ACTIVE && !it.deleted }
+        return base + applyTemplate(s, list.id, chosen, OnDuplicate.SUM, me, now)
+    }
 
     fun newItem(s: Snapshot, listId: String, p: ShoppingText.Parsed, me: String?, now: Long): ShoppingItem {
         val pid = ReceiptBuilder.productFor(s, p.name, null)
@@ -19,18 +55,21 @@ object Shopping {
 
     data class Conflict(val template: TemplateItem, val existing: ShoppingItem)
     /** Coincidències amb la compra activa, perquè l'usuari decideixi abans d'afegir. */
-    fun conflicts(current: List<ShoppingItem>, chosen: List<TemplateItem>) = chosen.mapNotNull { t -> find(current, t.name, null)?.let { Conflict(t, it) } }
+    fun conflicts(current: List<ShoppingItem>, chosen: List<TemplateItem>) = chosen.mapNotNull { t -> find(current, t.name, null, t.unit)?.let { Conflict(t, it) } }
 
     fun applyTemplate(s: Snapshot, listId: String, chosen: List<TemplateItem>, onDup: OnDuplicate, me: String?, now: Long): List<ShoppingItem> {
         val working = LinkedHashMap<String, ShoppingItem>(); s.itemsOf(listId).forEach { working[it.id] = it }
         val changed = LinkedHashMap<String, ShoppingItem>()
         chosen.forEachIndexed { i, t ->
             val q = if (t.qty > 0) t.qty else 1.0
-            val ex = find(working.values.toList(), t.name, null)
+            val same = find(working.values.toList(), t.name, null, t.unit)
+            if (same != null && onDup == OnDuplicate.SKIP) return@forEachIndexed
+            // "4 u" i "500 g" no es poden sumar: es conserven totes dues en lloc de perdre'n una.
+            val ex = same?.takeIf { Units.convert(1.0, t.unit, it.unit) != null }
             val item = if (ex == null) newItem(s, listId, ShoppingText.Parsed(t.name, q, t.unit, true), me, now + i).copy(section = if (t.optional) Sections.guess(t.name) else t.section, notes = t.notes)
             else {
                 val conv = Units.convert(q, t.unit, ex.unit)
-                when { conv == null || onDup == OnDuplicate.SKIP -> return@forEachIndexed; onDup == OnDuplicate.SUM -> ex.copy(qty = ex.qty + conv); conv > ex.qty -> ex.copy(qty = conv); else -> return@forEachIndexed }
+                when { conv == null -> return@forEachIndexed; onDup == OnDuplicate.SUM -> ex.copy(qty = ex.qty + conv); conv > ex.qty -> ex.copy(qty = conv); else -> return@forEachIndexed }
             }
             working[item.id] = item; changed[item.id] = item
         }

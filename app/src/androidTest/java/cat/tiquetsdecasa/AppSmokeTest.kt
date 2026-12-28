@@ -28,4 +28,18 @@ class AppSmokeTest {
             rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(t.first)); rule.onNodeWithText(t.first).performClick(); waitText(t.second); rule.onNodeWithContentDescription("Enrere").performClick(); waitText("Configuració")
         }
     }
+
+    /** Enganxar una llista per dies, corregir-la, desar-la i combinar dos dies en una sola compra. */
+    @Test fun crearPlantillesICombinarles() {
+        fun scroll(t: String) = rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(t, substring = true))
+        waitText("Tiquets de casa"); rule.onNodeWithText("Compra").performClick(); waitText("Afegir: 2 kg"); rule.onNodeWithText("Plantilles").performClick(); waitText("Crear plantilla"); rule.onNodeWithText("Crear plantilla").performClick()
+        for (t in listOf("Crear manualment", "Enganxar una llista de text", "Importar un fitxer TXT", "Importar un PDF")) waitText(t)
+        rule.onNodeWithText("Enganxar una llista de text").performClick(); waitText("Una línia per producte")
+        rule.onNode(hasSetTextAction()).performTextInput("Dilluns\nPit de pollastre 600 g\nOus 4 u\nPa integral\nDimarts\npit de pollastre 0,5 kg\nMató 150 g"); rule.onNodeWithText("Continuar").performScrollTo().performClick()
+        waitText("Revisar abans de desar"); waitText("S'han trobat 2 dies"); waitText("sense quantitat"); rule.onNodeWithContentDescription("Treure Pa integral").performScrollTo().performClick(); rule.onNodeWithText("Dimarts").performClick(); waitText("Mató")
+        rule.onNodeWithText("Desar 2 plantilles").performClick(); waitText("Combinar plantilles"); rule.onNodeWithText("Combinar plantilles").performClick()
+        scroll("Dilluns"); rule.onNodeWithText("Dilluns").performClick(); scroll("Dimarts"); rule.onNodeWithText("Dimarts").performClick(); scroll("Generar la llista (2)"); rule.onNodeWithText("Generar la llista (2)").performClick()
+        waitText("Llista combinada"); waitText("1,1 kg"); scroll("Generar la llista de compra"); rule.onNodeWithText("Generar la llista de compra").performClick()
+        waitText("0 de 3 comprats"); waitText("Pit de pollastre")
+    }
 }

@@ -26,8 +26,8 @@ android {
         applicationId = "cat.tiquetsdecasa"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1"
+        versionCode = 23
+        versionName = "2.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         listOf("FB_PROJECT", "FB_APP", "FB_KEY").forEachIndexed { i, k -> buildConfigField("String", k, "\"${firebaseConfig[i]}\"") }
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

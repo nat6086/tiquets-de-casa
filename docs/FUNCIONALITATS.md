@@ -4,6 +4,13 @@
 
 **Implementades:** les cinc seccions, la despesa ràpida, les 18 categories editables, els pressupostos amb avisos al 70, 85 i 100%, la compra activa (veu, porta-retalls, envasos, desfer, WhatsApp, PDF), les dues plantilles, les compres pendents amb espera, el catàleg i historial de preus, l'escàner (diverses fotografies, retall, perspectiva, PDF, revisió), les nou gràfiques, el detector de despeses formiga, la casa compartida, les còpies, les exportacions i el mode de demostració separat.
 
+**Plantilles a partir d'una llista (2.2).** *Compra → Plantilles → Crear plantilla*: a mà, enganxant text, amb un TXT o amb un PDF (amb text o escanejat). Detecta productes, quantitats, unitats, seccions i dies, i ho mostra tot per revisar abans de desar. *Combinar plantilles* suma les que trieu en una sola llista.
+- Un producte sense quantitat es marca; no se n'inventa cap.
+- El bloc «Comprova el rebost» s'importa desmarcat.
+- Les línies que no semblen productes es mostren a part i es poden afegir.
+- No se sumen unitats incompatibles (1 enciam i 110 g): surten totes dues.
+- Un disseny de PDF molt diferent pot necessitar correccions a la revisió.
+
 **Limitacions reals**
 - **Lector de tiquets:** només Mercadona i Lidl tenen analitzador propi; la resta fa servir el genèric. Cap no s'ha validat amb tiquets autèntics. Espereu haver de corregir línies al principi; les correccions s'aprenen.
 - **Cantonades del tiquet:** s'ajusten a mà, no es detecten soles.

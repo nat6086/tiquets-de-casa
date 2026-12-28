@@ -16,6 +16,7 @@ object ShoppingText {
         "manat manats manojo manojos".split(" ").forEach { put(it, MeasureUnit.BUNCH) }
         "dotzena dotzenes docena docenas".split(" ").forEach { put(it, MeasureUnit.DOZEN) }
     }
+    fun unitOf(foldedWord: String): MeasureUnit? = if (foldedWord == "x" || foldedWord == "un") null else units[foldedWord]
     private val words = mapOf("un" to 1.0, "una" to 1.0, "dos" to 2.0, "dues" to 2.0, "tres" to 3.0, "quatre" to 4.0, "cinc" to 5.0, "sis" to 6.0, "set" to 7.0, "vuit" to 8.0, "nou" to 9.0,
         "deu" to 10.0, "mig" to 0.5, "mitja" to 0.5)
     private const val N = "\\d+(?:[.,]\\d+)?|\\d+/\\d+"

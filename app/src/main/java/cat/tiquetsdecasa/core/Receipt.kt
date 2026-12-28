@@ -10,7 +10,10 @@ data class TextRow(val text: String, val confidence: Float = 1f)
 
 object Rows {
     /** Reconstrueix les files: l'OCR separa la columna de noms de la de preus. Tolera una lleu inclinació. */
-    fun build(words: List<OcrWord>): List<TextRow> {
+    fun build(words: List<OcrWord>): List<TextRow> =
+        group(words).sortedBy { r -> r.map { it.top }.average() }.map { r -> r.sortedBy { it.left }.let { l -> TextRow(l.joinToString(" ") { it.text }, l.minOf { it.confidence }) } }
+
+    fun group(words: List<OcrWord>): List<List<OcrWord>> {
         if (words.isEmpty()) return emptyList()
         val rows = mutableListOf<MutableList<OcrWord>>()
         for (w in words.sortedBy { (it.top + it.bottom) / 2 }) {
@@ -23,7 +26,7 @@ object Rows {
             }.minByOrNull { r -> abs(r.map { (it.top + it.bottom) / 2.0 }.average() - cy) }
             if (row != null) row += w else rows += mutableListOf(w)
         }
-        return rows.sortedBy { r -> r.map { it.top }.average() }.map { r -> r.sortedBy { it.left }.let { l -> TextRow(l.joinToString(" ") { it.text }, l.minOf { it.confidence }) } }
+        return rows
     }
 
     /** Uneix les fotografies d'un tiquet llarg i elimina les files repetides per l'encavalcament. */

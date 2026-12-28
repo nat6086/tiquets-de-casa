@@ -24,15 +24,34 @@ import java.time.LocalDate
 
 // ---------- Plantilles ----------
 @Composable fun TemplatesTab(ui: Ui) {
-    val s = ui.s; var create by remember { mutableStateOf(false) }
+    val s = ui.s; var create by remember { mutableStateOf(false) }; var picking by remember { mutableStateOf(false) }; var combine by remember { mutableStateOf<List<String>?>(null) }
+    var picked by remember { mutableStateOf(emptyList<String>()) }; val chosen = picked.filter { id -> s.templates.any { it.id == id } }
     ScreenColumn {
+        item { Chips {
+            FilledTonalButton({ create = true }) { Icon(Icons.Default.Add, null); Text("Crear plantilla") }
+            if (s.templates.size > 1) OutlinedButton({ picking = !picking; picked = emptyList() }) { Text(if (picking) "Cancel·lar la selecció" else "Combinar plantilles") }
+        } }
+        if (picking) item { Hint("Trieu les plantilles, per exemple dilluns i dimarts. Se sumaran en una sola llista, sense repetits.") }
         items(s.templates.sortedBy { it.sort }, key = { it.id }) { t ->
-            SectionCard { Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { ui.go("template/${t.id}") }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(t.name, fontWeight = FontWeight.SemiBold); Hint("${s.templateItems.count { it.templateId == t.id }} productes") }; Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) } }
+            val items = s.templateItems.filter { it.templateId == t.id }; val on = t.id in chosen; var menu by remember { mutableStateOf(false) }
+            fun toggle() { picked = if (on) chosen - t.id else chosen + t.id }
+            SectionCard { Row(Modifier.fillMaxWidth().clickable(role = if (picking) Role.Checkbox else Role.Button) { if (picking) toggle() else ui.go("template/${t.id}") }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (picking) Checkbox(on, { toggle() })
+                Column(Modifier.weight(1f)) { Text(t.name, fontWeight = FontWeight.SemiBold); Hint("${items.size} productes") }
+                if (!picking) Box {
+                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Opcions de ${t.name}") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Editar") }, { menu = false; ui.go("template/${t.id}") })
+                        DropdownMenuItem({ Text("Duplicar") }, { menu = false; ui.vm.save(Shopping.duplicate(s, t), "Plantilla duplicada") })
+                        DropdownMenuItem({ Text("Eliminar") }, { menu = false; ui.vm.save(listOf<Synced>(t.copy(deleted = true)) + items.map { it.copy(deleted = true) }, "«${t.name}» eliminada") })
+                    }
+                }
+            } }
         }
-        item { FilledTonalButton({ create = true }) { Icon(Icons.Default.Add, null); Text("Plantilla nova") } }
+        if (picking) item { Button({ combine = chosen }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) { Text(if (chosen.isEmpty()) "Trieu almenys una plantilla" else "Generar la llista (${chosen.size})") } }
     }
-    if (create) AskText("Plantilla nova", onDismiss = { create = false }) { n -> val t = Template(Ids.new(), n, (s.templates.maxOfOrNull { it.sort } ?: 0) + 1); ui.vm.save(t); ui.go("template/${t.id}") }
+    if (create) CreateTemplateSheet(ui) { create = false }
+    combine?.let { ids -> CombineSheet(ui, ids, { combine = null }) { combine = null; picking = false; picked = emptyList() } }
 }
 
 @Composable fun TemplateScreen(ui: Ui, id: String) {
@@ -70,7 +89,7 @@ import java.time.LocalDate
             item { FilledTonalButton({ edit = TemplateItem(Ids.new(), id, sort = (items.maxOfOrNull { it.sort } ?: 0) + 1) }) { Icon(Icons.Default.Add, null); Text("Afegir un producte") } }
         }
     }
-    edit?.let { e -> TemplateItemDialog(ui, e, items.any { it.id == e.id }) { edit = null } }
+    edit?.let { e -> TemplateItemDialog(ui, e, items.any { it.id == e.id }, { edit = null }, { ui.vm.save(e.copy(deleted = true), message = "${e.name}: eliminat") }) { ui.vm.save(it) } }
     when (dialog) {
         "rename" -> AskText("Canviar el nom", t.name, onDismiss = { dialog = "" }) { vm.save(t.copy(name = it)) }
         "delete" -> Confirm("Eliminar la plantilla?", "S'eliminarà «${t.name}». La podreu recuperar amb Desfer.", "Eliminar", { dialog = "" }) { vm.save(listOf<Synced>(t.copy(deleted = true)) + items.map { it.copy(deleted = true) }, "Plantilla eliminada"); ui.back() }
@@ -78,7 +97,7 @@ import java.time.LocalDate
     }
 }
 
-@Composable private fun TemplateItemDialog(ui: Ui, item: TemplateItem, exists: Boolean, onDismiss: () -> Unit) {
+@Composable fun TemplateItemDialog(ui: Ui, item: TemplateItem, exists: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (TemplateItem) -> Unit) {
     var i by remember { mutableStateOf(item) }; var q by remember { mutableStateOf(if (item.qty > 0) Units.qty(item.qty) else "") }; val ok = q.isBlank() || Units.parseQty(q) != null
     AlertDialog(onDismiss, title = { Text(if (exists) "Editar el producte" else "Producte nou") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,8 +106,8 @@ import java.time.LocalDate
             Picker("Secció", i.section, (ui.s.templateItems.map { it.section } + Sections.all).filter { it.isNotBlank() }.distinct(), { it }) { i = i.copy(section = it ?: "") }
             Field(i.notes, { i = i.copy(notes = it) }, "Observacions")
         }
-    }, confirmButton = { TextButton({ ui.vm.save(i.copy(name = i.name.trim(), qty = Units.parseQty(q) ?: 0.0, section = i.section.ifBlank { Sections.guess(i.name) })); onDismiss() }, enabled = i.name.isNotBlank() && ok) { Text("Desar") } },
-        dismissButton = { Row { if (exists) TextButton({ ui.vm.save(item.copy(deleted = true), message = "${item.name}: eliminat"); onDismiss() }) { Text("Eliminar") }; TextButton(onDismiss) { Text("Cancel·lar") } } })
+    }, confirmButton = { TextButton({ onSave(i.copy(name = i.name.trim(), qty = Units.parseQty(q) ?: 0.0, section = i.section.ifBlank { Sections.guess(i.name) })); onDismiss() }, enabled = i.name.isNotBlank() && ok) { Text("Desar") } },
+        dismissButton = { Row { if (exists) TextButton({ onDelete(); onDismiss() }) { Text("Eliminar") }; TextButton(onDismiss) { Text("Cancel·lar") } } })
 }
 
 // ---------- Compres pendents ----------
