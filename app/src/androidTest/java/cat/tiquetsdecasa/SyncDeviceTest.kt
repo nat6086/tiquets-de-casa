@@ -95,7 +95,8 @@ class SyncDeviceTest {
         airplane(true); assertFalse(b.sync.disconnect()); b.prefs.now().let { assertEquals("", it.houseId); assertFalse(it.syncOn); assertTrue(it.pendingRemovals.isNotBlank()) }; assertEquals(1, b.expenses().size); assertFails { b.sync.signOut() }
         airplane(false); eventually("la baixa arriba al servidor") { b.sync.flushRemovals() }; assertEquals(1, a.sync.members().size); assertEquals("", b.prefs.now().pendingRemovals)
         // Revocar un membre en mode avió: queda en cua i s'aplica en tornar.
-        link(a, b); b.ok(); val m = a.sync.members().single { !it.owner }
+        link(a, b); b.ok(); delay(20_000); b.ok() // cap intent antic no l'expulsa després d'haver tornat a entrar
+        val m = a.sync.members().single { !it.owner }
         airplane(true); assertFalse(a.sync.revoke(m)); airplane(false); eventually("la revocació arriba al servidor") { a.sync.flushRemovals() }; assertEquals(1, a.sync.members().size); assertTrue(b.sync.syncNow().isFailure); assertFalse(b.prefs.now().syncOn)
     }
 

@@ -25,7 +25,7 @@ class AppSmokeTest {
         for (t in listOf("Supermercats" to "La mateixa cistella", "Hàbits" to "Compra planificada", "Despeses formiga" to "Possibles despeses")) { rule.onNodeWithText(t.first).performScrollTo().performClick(); waitText(t.second) }
         rule.onNodeWithContentDescription("Configuració").performClick()
         for (t in listOf("Perfil i aspecte" to "Aquest mòbil", "Família i persones" to "Compte comú", "Mascotes" to "Afegir una mascota", "Pressupostos" to "Pressupost mensual", "Categories" to "Alimentació", "Establiments" to "Mercadona", "Període i càlculs" to "El mes comença", "Notificacions" to "Avisos de pressupost", "Casa compartida" to "Escanejar el QR", "Còpies i exportació" to "Crear una còpia", "Privacitat" to "publicitat", "Informació" to "Versió")) {
-            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(t.first)); rule.onNodeWithText(t.first).performClick(); waitText(t.second); rule.onNodeWithContentDescription("Enrere").performClick(); waitText("Perfil i aspecte")
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(t.first)); rule.onNodeWithText(t.first).performClick(); waitText(t.second); rule.onNodeWithContentDescription("Enrere").performClick(); waitText("Configuració")
         }
     }
 }

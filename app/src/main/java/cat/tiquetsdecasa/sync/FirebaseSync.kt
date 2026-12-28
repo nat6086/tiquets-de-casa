@@ -13,6 +13,7 @@ import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -41,6 +42,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.Date
+import java.util.concurrent.atomic.AtomicBoolean
 
 class OfflineException : IOException("Sense connexió")
 
@@ -124,16 +126,20 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
     private suspend fun account() = auth().currentUser?.uid ?: error("Cal iniciar la sessió")
 
     /**
-     * Totes les escriptures de gestió són transaccions: sense connexió fallen de seguida i no queden en una cua invisible
-     * que es podria enviar més tard, quan ja no toca. Les dades normals van per la cua pròpia de Room.
+     * Totes les escriptures de gestió són transaccions que comencen llegint [probe] al servidor. Si s'esgota el temps, la biblioteca pot
+     * continuar l'intent quan torni la xarxa; com que llavors ja està abandonat, s'atura abans d'escriure. A més, l'escriptura només val
+     * si el document llegit no ha canviat: una baixa antiga no pot expulsar algú que ja ha tornat a entrar.
      */
-    private suspend fun commit(d: FirebaseFirestore, f: (Transaction) -> Unit) { d.runTransaction { t -> f(t); null }.net() }
+    private suspend fun commit(d: FirebaseFirestore, probe: DocumentReference, ms: Long = 25_000, f: (Transaction, DocumentSnapshot) -> Unit) {
+        val abandoned = AtomicBoolean(false)
+        try { d.runTransaction { t -> val s = t.get(probe); if (abandoned.get()) throw OfflineException(); f(t, s); null }.net(ms) } catch (e: Exception) { abandoned.set(true); throw e }
+    }
 
     /** [share]: aportar a la casa les dades que ja hi ha al mòbil. Si és false, es comença de zero (amb còpia prèvia). */
     suspend fun createHouse(name: String, myName: String, share: Boolean) {
         flushRemovals()
         val d = db(); val uid = account(); val ref = d.collection("houses").document()
-        commit(d) { b ->
+        commit(d, ref.collection("members").document(uid)) { b, _ ->
             b.set(ref, mapOf("name" to name, "owner" to uid, "createdAt" to FieldValue.serverTimestamp()))
             b.set(ref.collection("members").document(uid), mapOf("name" to myName, "role" to "owner", "joinedAt" to FieldValue.serverTimestamp()))
         }
@@ -165,11 +171,11 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
     suspend fun createInvite(hours: Long = 24): Invite {
         val p = prefs.now(); val rnd = SecureRandom(); val uid = account(); val d = db()
         val code = (1..Invite.CODE).map { ALPHABET[rnd.nextInt(ALPHABET.length)] }.joinToString("")
-        commit(d) { it.set(d.collection("invites").document(code), mapOf("house" to p.houseId, "houseName" to p.houseName, "createdBy" to uid, "createdAt" to FieldValue.serverTimestamp(),
+        commit(d, d.collection("invites").document(code)) { t, _ -> t.set(d.collection("invites").document(code), mapOf("house" to p.houseId, "houseName" to p.houseName, "createdBy" to uid, "createdAt" to FieldValue.serverTimestamp(),
             "expiresAt" to Timestamp(Date(System.currentTimeMillis() + hours * 3_600_000)), "status" to "active", "claimedBy" to null)) }
         return Invite(code, p.fbProject, p.fbApp, p.fbKey)
     }
-    suspend fun revokeInvite(code: String) { val d = db(); commit(d) { it.update(d.collection("invites").document(code), "status", "revoked") } }
+    suspend fun revokeInvite(code: String) { val d = db(); val i = d.collection("invites").document(code); commit(d, i) { t, _ -> t.update(i, "status", "revoked") } }
 
     /** Prepara la configuració si la porta el QR. */
     suspend fun prepare(i: Invite) { if (i.project.isNotBlank() && prefs.now().fbProject != i.project) setConfig(i.project, i.app, i.key) }
@@ -178,8 +184,8 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
     suspend fun join(i: Invite, myName: String, share: Boolean) {
         check(flushRemovals()) { "Encara hi ha una baixa pendent d'enviar. Torneu-ho a provar amb connexió." }
         val d = db(); val uid = account(); val inv = d.collection("invites").document(i.code)
-        val name = d.runTransaction { t ->
-            val s = t.get(inv)
+        var name = "" to ""
+        commit(d, inv) { t, s ->
             check(s.exists()) { "La invitació no existeix" }
             check(s.getString("status") == "active" || (s.getString("status") == "claimed" && s.getString("claimedBy") == uid)) { "La invitació ja s'ha fet servir o s'ha revocat" }
             check((s.getTimestamp("expiresAt")?.toDate()?.time ?: 0) > System.currentTimeMillis()) { "La invitació ha caducat" }
@@ -188,8 +194,8 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
                 t.update(inv, mapOf("status" to "claimed", "claimedBy" to uid))
                 t.set(house(d, h).collection("requests").document(uid), mapOf("name" to myName, "invite" to i.code, "createdAt" to FieldValue.serverTimestamp()))
             }
-            h to (s.getString("houseName") ?: "Casa")
-        }.net()
+            name = h to (s.getString("houseName") ?: "Casa")
+        }
         prefs.update { it.copy(pendingHouse = name.first, houseName = name.second, pendingShare = share) }
     }
 
@@ -206,17 +212,18 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
     suspend fun requests(): List<JoinRequest> = house(db(), prefs.now().houseId).collection("requests").get(Source.SERVER).net().documents.map { JoinRequest(it.id, it.getString("name") ?: "?", it.getString("invite") ?: "") }
     suspend fun approve(r: JoinRequest) {
         val d = db(); val h = house(d, prefs.now().houseId)
-        commit(d) { b ->
+        commit(d, h.collection("requests").document(r.uid)) { b, q ->
+            check(q.exists()) { "La petició ja no existeix" }
             b.set(h.collection("members").document(r.uid), mapOf("name" to r.name, "role" to "member", "joinedAt" to FieldValue.serverTimestamp(), "invite" to r.invite))
             b.update(d.collection("invites").document(r.invite), "status", "used")
             b.delete(h.collection("requests").document(r.uid))
         }
     }
-    suspend fun reject(r: JoinRequest) { val d = db(); val h = house(d, prefs.now().houseId); commit(d) { b -> b.delete(h.collection("requests").document(r.uid)); b.update(d.collection("invites").document(r.invite), "status", "revoked") } }
+    suspend fun reject(r: JoinRequest) { val d = db(); val h = house(d, prefs.now().houseId); commit(d, h.collection("requests").document(r.uid)) { b, _ -> b.delete(h.collection("requests").document(r.uid)); b.update(d.collection("invites").document(r.invite), "status", "revoked") } }
 
     // ----- Baixes, també sense connexió -----
     /** Revoca un membre. Retorna false si no hi ha connexió: queda en cua i fins llavors encara hi té accés. */
-    suspend fun revoke(m: Member): Boolean { val p = prefs.now(); queueRemoval(p.houseId, m.uid, account()); return flushRemovals() }
+    suspend fun revoke(m: Member): Boolean { val p = prefs.now(); queueRemoval(p.houseId, m.uid, account()); return flushRemovals(8_000) }
 
     /**
      * Desvincula aquest mòbil a l'instant, amb connexió o sense. Les dades locals es conserven.
@@ -231,13 +238,13 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
             if (p.houseId.isNotBlank() && !p.owner && uid != null) queueRemoval(p.houseId, uid, uid)
             prefs.update { it.copy(houseId = "", houseName = "", syncOn = false, syncCursor = "", syncError = "", owner = false) }
         }
-        return flushRemovals()
+        return flushRemovals(8_000)
     }
 
     private suspend fun queueRemoval(house: String, member: String, actor: String) = prefs.update { p -> p.copy(pendingRemovals = (p.pendingRemovals.lines().filter { it.isNotBlank() } + "$house|$member|$actor").distinct().joinToString("\n")) }
 
     /** Envia les baixes pendents. true si no en queda cap. */
-    suspend fun flushRemovals(): Boolean = removalLock.withLock {
+    suspend fun flushRemovals(ms: Long = 25_000): Boolean = removalLock.withLock {
         val p = prefs.now(); val all = p.pendingRemovals.lines().filter { it.isNotBlank() }
         if (all.isEmpty()) return true
         if (p.demo || !p.firebaseReady) return false
@@ -246,7 +253,7 @@ class FirebaseSync(private val ctx: Context, private val prefs: Prefs, private v
             val (h, member, actor) = r.split('|')
             // Només ho pot fer el compte que ho va demanar.
             if (actor != uid) continue
-            val done = runCatching { val d = db(); commit(d) { it.delete(house(d, h).collection("members").document(member)) } }.fold({ true }) { e ->
+            val done = runCatching { val d = db(); val ref = house(d, h).collection("members").document(member); commit(d, ref, ms) { t, m -> if (m.exists()) t.delete(ref) } }.fold({ true }) { e ->
                 if (e is CancellationException) throw e
                 // Denegat vol dir que ja no hi érem (o ens havien revocat): no hi ha res més a fer.
                 e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
