@@ -2,7 +2,7 @@
 
 Aplicació Android per a despeses familiars, compra compartida i estalvi. Kotlin, Jetpack Compose, Room, OCR local i sincronització opcional amb Firebase.
 
-> **Estat:** codi complet, lògica provada i codi Android comprovat contra les API oficials, però **encara no s'ha compilat cap APK ni s'ha provat en cap mòbil**. L'entorn on s'ha escrit no tenia accés a l'SDK d'Android. Detall a [docs/PROVES.md](docs/PROVES.md).
+> **Estat:** l'APK compila i totes les proves automàtiques passen a GitHub Actions, però **encara no s'ha provat en cap mòbil**. Detall a [docs/PROVES.md](docs/PROVES.md).
 
 | Vull… | Document |
 |---|---|
