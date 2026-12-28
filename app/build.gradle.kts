@@ -1,9 +1,22 @@
+import groovy.json.JsonSlurper
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+/**
+ * Configuració pública de Firebase, opcional. S'agafa de app/google-services.json o de la variable TDC_GOOGLE_SERVICES.
+ * Si no n'hi ha, l'aplicació compila igual i la configuració es pot importar des de Configuració → Casa compartida.
+ */
+val firebaseConfig: List<String> = run {
+    val text = System.getenv("TDC_GOOGLE_SERVICES")?.takeIf { it.isNotBlank() } ?: file("google-services.json").takeIf { it.isFile }?.readText() ?: return@run listOf("", "", "")
+    val o = JsonSlurper().parseText(text) as Map<*, *>
+    val client = (o["client"] as List<*>).map { it as Map<*, *> }.first { (((it["client_info"] as Map<*, *>)["android_client_info"]) as Map<*, *>)["package_name"] == "cat.tiquetsdecasa" }
+    listOf((o["project_info"] as Map<*, *>)["project_id"], (client["client_info"] as Map<*, *>)["mobilesdk_app_id"], ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"]).map { it.toString() }
 }
 
 android {
@@ -13,8 +26,10 @@ android {
         applicationId = "cat.tiquetsdecasa"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.0"
+        versionCode = 21
+        versionName = "2.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        listOf("FB_PROJECT", "FB_APP", "FB_KEY").forEachIndexed { i, k -> buildConfigField("String", k, "\"${firebaseConfig[i]}\"") }
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     // Clau pròpia opcional: si hi ha keystore/tdc.jks i les variables, les APK successives es poden actualitzar sense perdre dades.
@@ -77,4 +92,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.room.testing)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.kotlin.test)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

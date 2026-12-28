@@ -11,7 +11,7 @@ object Backup {
     const val FORMAT = "tiquets-de-casa"
     const val VERSION = 1
 
-    @Serializable data class File(val format: String, val version: Int, val app: String, val createdAt: Long, val sha256: String, val data: Map<String, List<JsonObject>>)
+    @Serializable data class File(val format: String, val version: Int, val app: String, val createdAt: Long, val sha256: String, val data: Map<String, List<JsonObject>>, /** Casa compartida d'origen; buit si no en tenia. */ val house: String = "")
 
     /** Passos de migració de format: clau = versió d'origen. Les versions futures hi afegiran entrades. */
     private val migrations: Map<Int, (Map<String, List<JsonObject>>) -> Map<String, List<JsonObject>>> = emptyMap()
@@ -21,13 +21,13 @@ object Backup {
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
     }
 
-    fun create(entities: List<Synced>, app: String, now: Long): String {
+    fun create(entities: List<Synced>, app: String, now: Long, house: String = ""): String {
         val data = entities.groupBy { Types.of(it) }.map { (t, l) -> t.name to l.map { t.encode(it) } }.toMap()
-        return Types.json.encodeToString(File.serializer(), File(FORMAT, VERSION, app, now, hash(data), data))
+        return Types.json.encodeToString(File.serializer(), File(FORMAT, VERSION, app, now, hash(data), data, house))
     }
 
     sealed interface Check {
-        data class Ok(val entities: List<Synced>, val createdAt: Long, val app: String, val summary: Map<String, Int>) : Check
+        data class Ok(val entities: List<Synced>, val createdAt: Long, val app: String, val summary: Map<String, Int>, val house: String = "") : Check
         data class Invalid(val reason: String) : Check
     }
 
@@ -44,6 +44,6 @@ object Backup {
         val lines = list.filterIsInstance<ExpenseLine>().filter { !it.deleted }.groupBy { it.expenseId }
         val bad = list.filterIsInstance<Expense>().count { !it.deleted && Ledger.lineSum(lines[it.id].orEmpty()) != it.totalCents }
         if (bad > 0) return Check.Invalid("$bad despeses de la còpia no quadren amb les seves línies.")
-        return Check.Ok(list, f.createdAt, f.app, list.filter { !it.deleted }.groupingBy { Types.of(it).name }.eachCount())
+        return Check.Ok(list, f.createdAt, f.app, list.filter { !it.deleted }.groupingBy { Types.of(it).name }.eachCount(), f.house)
     }
 }

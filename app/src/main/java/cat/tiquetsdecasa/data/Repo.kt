@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -115,6 +116,9 @@ class Repo(private val db: AppDatabase, private val clock: HybridClock, scope: C
     suspend fun resendAll() = db.syncMeta().markAllDirty()
 
     suspend fun everything(): List<Synced> = db.withTransaction { Types.all.flatMap { table(it.name).everything() } }
+
+    /** Esborra totes les dades locals i torna a les inicials. Només per canviar de casa, i sempre després d'una còpia. */
+    suspend fun reset() { withContext(Dispatchers.IO) { db.clearAllTables() }; seed() }
 
     /** Restaura una còpia: el que hi ha torna al seu estat i la resta s'elimina de manera reversible. */
     suspend fun restore(entities: List<Synced>) {

@@ -26,9 +26,9 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Fotografies, còpies de seguretat, exportacions i compartició. Tot és a l'emmagatzematge privat de l'aplicació. */
-class Files(private val ctx: Context) {
-    val photos = File(ctx.filesDir, "photos").apply { mkdirs() }
-    private val backups = File(ctx.filesDir, "backups").apply { mkdirs() }
+class Files(private val ctx: Context, private val prefs: Prefs, folder: File = ctx.filesDir) {
+    val photos = File(folder, "photos").apply { mkdirs() }
+    private val backups = File(folder, "backups").apply { mkdirs() }
 
     fun savePhoto(b: Bitmap): String {
         val name = Ids.new() + ".jpg"
@@ -40,9 +40,9 @@ class Files(private val ctx: Context) {
     // ----- Còpies -----
     /** ZIP amb "dades.json" (format versionat) i, si existeixen, les fotografies. */
     suspend fun writeBackup(repo: Repo, out: OutputStream) = withContext(Dispatchers.IO) {
-        val all = repo.everything()
+        val all = repo.everything(); val house = prefs.now().dataHouse
         ZipOutputStream(out).use { z ->
-            z.putNextEntry(ZipEntry(DATA)); z.write(Backup.create(all, BuildConfig.VERSION_NAME, System.currentTimeMillis()).toByteArray()); z.closeEntry()
+            z.putNextEntry(ZipEntry(DATA)); z.write(Backup.create(all, BuildConfig.VERSION_NAME, System.currentTimeMillis(), house).toByteArray()); z.closeEntry()
             val used = all.filter { !it.deleted }.mapNotNull { (it as? Expense)?.photo ?: (it as? Wish)?.photo }.flatMap { it.split(',') }.toSet()
             used.mapNotNull { photo(it) }.forEach { f -> z.putNextEntry(ZipEntry("photos/" + f.name)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() }
         }
@@ -80,10 +80,16 @@ class Files(private val ctx: Context) {
     }
     suspend fun restore(repo: Repo, l: Loaded) {
         val ok = l.check as? Backup.Check.Ok ?: error("Còpia no vàlida")
+        val p = prefs.now()
+        check(ok.house.isBlank() || p.houseId.isBlank() || ok.house == p.houseId) { OTHER_HOUSE }
         autoBackup(repo)
         l.images.forEach { (n, b) -> File(photos, n).writeBytes(b) }
         repo.restore(ok.entities)
+        if (p.houseId.isBlank() && ok.house.isNotBlank()) prefs.update { it.copy(dataHouse = ok.house) }
     }
+
+    /** Deixa el mòbil com acabat d'instal·lar. Cal haver fet abans una còpia. */
+    suspend fun wipe(repo: Repo) = withContext(Dispatchers.IO) { repo.reset(); photos.listFiles().orEmpty().forEach { it.delete() } }
 
     // ----- Compartir -----
     suspend fun shareFile(name: String, mime: String, write: (OutputStream) -> Unit): Intent = withContext(Dispatchers.IO) {
@@ -142,5 +148,8 @@ class Files(private val ctx: Context) {
             listOf(Export.ReportRow(1, sec)) + items.map { Export.ReportRow(2, (if (it.bought) "☑ " else "☐ ") + it.name + (if (it.notes.isNotBlank()) " (${it.notes})" else ""), Units.format(it.qty, it.unit)) }
         }
 
-    companion object { private const val DATA = "dades.json" }
+    companion object {
+        private const val DATA = "dades.json"
+        const val OTHER_HOUSE = "Aquesta còpia és d'una altra casa. Per no barrejar dades de dues famílies, desvinculeu primer aquest mòbil."
+    }
 }

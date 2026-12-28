@@ -93,7 +93,7 @@ private val tabs = listOf(Tab("home", "Inici", Icons.Default.Home), Tab("shoppin
 @Composable private fun Main(vm: MainViewModel, scan: ScanViewModel, s: Snapshot, prefs: LocalPrefs, shared: Uri?, consumed: () -> Unit) {
     val nav = rememberNavController(); val entry by nav.currentBackStackEntryAsState(); val route = entry?.destination?.route ?: "home"
     var today by remember { mutableStateOf(LocalDate.now()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today = LocalDate.now(); if (prefs.syncOn) vm.run { vm.app.sync.syncNow() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today = LocalDate.now(); if (prefs.pendingRemovals.isNotBlank()) vm.run { vm.app.sync.flushRemovals() }; if (prefs.syncOn) vm.run { vm.app.sync.syncNow() } }
     if (prefs.syncOn && !prefs.demo) LaunchedEffect(prefs.houseId) { runCatching { vm.app.sync.remoteChanges(prefs.houseId, prefs.syncCursor).collect { vm.app.sync.syncNow() } }.onFailure { if (it is CancellationException) throw it } }
 
     fun tab(r: String) = nav.navigate(r) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }

@@ -64,6 +64,7 @@ class SyncTest {
         a.save(manual(a.snapshot(), 1234, "cat_oci", "01/03/2026")); a.save(ShoppingItem("i", Seeds.ACTIVE_LIST, name = "Llet"))
         val text = Backup.create(a.entities(), "2.0", 9); val c = Backup.validate(text); assertIs<Backup.Check.Ok>(c); assertEquals(a.entities().sortedBy { it.id }, c.entities.sortedBy { it.id }); assertEquals(1, c.summary["expense"])
         assertIs<Backup.Check.Invalid>(Backup.validate("hola")); assertIs<Backup.Check.Invalid>(Backup.validate(text.replace("1234", "9999"))); assertIs<Backup.Check.Invalid>(Backup.validate(text.replace("\"version\":1", "\"version\":99")))
+        assertEquals("", c.house); assertEquals("casaA", (Backup.validate(Backup.create(a.entities(), "2.1", 9, "casaA")) as Backup.Check.Ok).house)
         // Restaurar es comporta com una edició nova: es propaga a l'altre mòbil.
         val e = a.snapshot().expenses.single(); both(); a.save(ExpenseOps.delete(a.snapshot(), e)); both(); a.save(c.entities); both(); same(); assertEquals(1234, b.snapshot().entries.total())
     }

@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { initializeTestEnvironment as init, assertFails as no, assertSucceeds as ok } from '@firebase/rules-unit-testing'
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, serverTimestamp as now, Timestamp, query, orderBy, where } from 'firebase/firestore'
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, runTransaction, serverTimestamp as now, Timestamp, query, orderBy, where } from 'firebase/firestore'
 
 let env
 const as = u => env.authenticatedContext(u).firestore()
@@ -44,3 +44,6 @@ test('no es pot demanar entrar a una casa amb la invitació d\'una altra', async
 test('revocar l\'accés talla la lectura i l\'escriptura', async () => { await family(); await ok(rec('home', 'A')); await no(deleteDoc(doc(as('home'), 'houses/A/members/dona'))); await ok(deleteDoc(doc(as('dona'), 'houses/A/members/home'))); await no(rec('home', 'A')); await no(getDocs(collection(as('home'), 'houses/A/records'))); await no(claim('home', 'A')) })
 test('registres: identitat, hora del servidor i clau coherents', async () => { await family(); await no(rec('home', 'A', 'x', { by: 'dona' })); await no(rec('home', 'A', 'x', { at: Timestamp.now() })); await no(rec('home', 'A', 'x', { id: 'altre' })); await no(rec('home', 'A', 'x', { extra: 1 })); await ok(rec('home', 'A')); await no(deleteDoc(doc(as('home'), 'houses/A/records/expense:x'))) })
 test('un membre pot marxar; la creadora no es pot treure', async () => { await family(); await ok(deleteDoc(doc(as('home'), 'houses/A/members/home'))); await no(deleteDoc(doc(as('dona'), 'houses/A/members/dona'))) })
+test('un lot de 40 registres cap dins dels límits de les regles', async () => { await family(); const d = as('home'); await ok(runTransaction(d, async t => { const refs = [...Array(40)].map((_, i) => doc(d, `houses/A/records/expense:n${i}`)); for (const r of refs) await t.get(r); refs.forEach((r, i) => t.set(r, { type: 'expense', id: 'n' + i, fields: { id: `"n${i}"` }, clocks: { id: '1' }, by: 'home', at: now() })) })) })
+test('un membre d\'una casa no veu ni escriu en una altra on no és', async () => { await family(); await createHouse('extern', 'B'); await rec('extern', 'B'); await no(getDocs(collection(as('home'), 'houses/B/records'))); await no(rec('home', 'B', 'q')); await no(getDocs(collection(as('dona'), 'houses/B/members'))) })
+test('repetir una baixa ja feta es denega sense efectes', async () => { await family(); const m = u => deleteDoc(doc(as(u), 'houses/A/members/home')); await ok(m('home')); await no(m('home')); await no(rec('home', 'A')) })

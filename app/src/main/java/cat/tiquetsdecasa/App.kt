@@ -38,7 +38,7 @@ class TiquetsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        files = Files(this)
+        files = Files(this, prefs)
         // Lectura única i curta: el rellotge de sincronització necessita l'identificador del dispositiu abans de desar res.
         val (device, demo) = runBlocking(Dispatchers.IO) {
             val p = prefs.now()
@@ -52,6 +52,7 @@ class TiquetsApp : Application() {
             repo.seed()
             if (demo && repo.everything().none { it is Expense }) repo.save(Demo.entities(LocalDate.now()))
             val p = prefs.now()
+            if (p.pendingRemovals.isNotBlank()) SyncWorker.soon(this@TiquetsApp)
             if (p.syncOn && !p.demo) SyncWorker.periodic(this@TiquetsApp)
             BudgetWorker.schedule(this@TiquetsApp, p.notifications)
         }

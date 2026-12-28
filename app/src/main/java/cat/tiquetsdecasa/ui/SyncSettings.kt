@@ -51,7 +51,7 @@ fun qrBitmap(text: String, size: Int = 700): Bitmap {
 @Composable fun SyncSettings(ui: Ui) {
     val vm = ui.vm; val sync = ui.app.sync; val p = ui.prefs; val pending by vm.pending.collectAsState(); val sig = LocalSignal.current
     var uid by remember { mutableStateOf<String?>(null) }; var email by remember { mutableStateOf<String?>(null) }; var tick by remember { mutableIntStateOf(0) }
-    var members by remember { mutableStateOf(emptyList<Member>()) }; var requests by remember { mutableStateOf(emptyList<JoinRequest>()) }; var invite by remember { mutableStateOf<Invite?>(null) }; var scanning by remember { mutableStateOf(false) }; var code by remember { mutableStateOf("") }; var joining by remember { mutableStateOf<Invite?>(null) }; var dialog by remember { mutableStateOf("") }
+    var members by remember { mutableStateOf(emptyList<Member>()) }; var requests by remember { mutableStateOf(emptyList<JoinRequest>()) }; var invite by remember { mutableStateOf<Invite?>(null) }; var scanning by remember { mutableStateOf(false) }; var code by remember { mutableStateOf("") }; var joining by remember { mutableStateOf<Invite?>(null) }; var dialog by remember { mutableStateOf("") }; var newName by remember { mutableStateOf("") }
     val myName = ui.s.personName(p.me).ifBlank { "Membre" }
     LaunchedEffect(p.fbProject, p.houseId, p.pendingHouse, tick) {
         if (!p.firebaseReady || p.demo) return@LaunchedEffect
@@ -76,7 +76,7 @@ fun qrBitmap(text: String, size: Int = 700): Bitmap {
                 } }
                 if (uid == null) item { SignIn(ui) { tick++ } }
                 requests.forEach { r -> item(key = r.uid) { SectionCard("${r.name} vol entrar a la casa") { Text("Confirmeu-ho només si coneixeu aquesta persona: veurà totes les despeses."); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ vm.work { sync.approve(r); invite = null; vm.say("${r.name} ja és membre"); tick++ } }) { Text("Confirmar") }; OutlinedButton({ vm.work { sync.reject(r); invite = null; tick++ } }) { Text("Rebutjar") } } } } }
-                item { SectionCard("Membres", action = { TextButton({ tick++ }) { Text("Actualitzar") } }) { members.forEach { m -> Row(verticalAlignment = Alignment.CenterVertically) { Text(m.name + (if (m.owner) " (creador)" else "") + if (m.uid == uid) " · aquest mòbil" else "", Modifier.weight(1f)); if (owner && !m.owner) TextButton({ vm.work { sync.revoke(m); vm.say("S'ha revocat l'accés de ${m.name}"); tick++ } }) { Text("Revocar l'accés") } } } } }
+                item { SectionCard("Membres", action = { TextButton({ tick++ }) { Text("Actualitzar") } }) { members.forEach { m -> Row(verticalAlignment = Alignment.CenterVertically) { Text(m.name + (if (m.owner) " (creador)" else "") + if (m.uid == uid) " · aquest mòbil" else "", Modifier.weight(1f)); if (p.pendingRemovals.lines().any { it.startsWith("${p.houseId}|${m.uid}|") }) Hint("Baixa pendent", color = sig.warn) else if (owner && !m.owner) TextButton({ vm.work { if (sync.revoke(m)) vm.say("S'ha revocat l'accés de ${m.name}") else { SyncWorker.soon(ui.app); vm.say("Sense connexió: es revocarà quan torni. Fins llavors ${m.name} encara hi té accés.") }; tick++ } }) { Text("Revocar l'accés") } } } } }
                 if (owner) item { SectionCard("Convidar") {
                     val i = invite
                     if (i == null) { Hint("La invitació caduca en 24 hores i només es pot fer servir una vegada."); Button({ vm.work { invite = sync.createInvite() } }) { Text("Crear una invitació") } } else {
@@ -87,9 +87,11 @@ fun qrBitmap(text: String, size: Int = 700): Bitmap {
             }
             p.pendingHouse.isNotBlank() -> item { SectionCard("Esperant confirmació") { CircularProgressIndicator(); Text("La persona que ha creat «${p.houseName}» ha de confirmar la vostra entrada des del seu mòbil."); TextButton({ vm.run { sync.cancelJoin() } }) { Text("Cancel·lar") } } }
             else -> {
-                item { SectionCard("Compartir amb un altre mòbil") { Text("És opcional: sense això, l'aplicació funciona igual en aquest mòbil."); Hint("Cal un projecte gratuït de Firebase vostre. La guia docs/FIREBASE.md explica com crear-lo en uns 10 minuts.") } }
+                item { SectionCard("Compartir amb un altre mòbil") { Text("És opcional: sense això, l'aplicació funciona igual en aquest mòbil."); Hint(if (p.firebaseReady) "Firebase ja està configurat (${p.fbProject})." else "Cal un projecte gratuït de Firebase vostre. La guia docs/FIREBASE.md explica com crear-lo.") } }
+                if (p.pendingRemovals.isNotBlank()) item { AlertRow("Hi ha una baixa pendent d'enviar al servidor. S'enviarà sola quan hi hagi connexió; toqueu per provar-ho ara.", 2) { vm.work { vm.say(if (sync.flushRemovals()) "Baixa enviada" else "Encara no hi ha connexió") } } }
+                if (p.dataHouse.isNotBlank() && uid != null) item { SectionCard("Tornar a la casa anterior") { Hint("Les dades d'aquest mòbil són d'una casa a la qual ja no està vinculat."); FilledTonalButton({ vm.work { if (sync.reconnect()) { SyncWorker.periodic(ui.app); sync.syncNow().getOrThrow(); tick++ } else vm.say("Ja no en sou membre. Demaneu una invitació nova.") } }) { Text("Tornar a vincular") } } }
                 val j = joining
-                if (j != null) item { SectionCard("Unir-me a una casa") { if (uid == null) SignIn(ui) { tick++ } else { Text("Abans d'unir les dades es farà una còpia automàtica."); Button({ vm.work { sync.join(j, myName); joining = null } }) { Text("Demanar l'entrada") } }; TextButton({ joining = null }) { Text("Cancel·lar") } } }
+                if (j != null) item { SectionCard("Unir-me a una casa") { if (uid == null) SignIn(ui) { tick++ } else { Text("Abans d'unir les dades es farà una còpia automàtica."); Button({ dialog = "join" }) { Text("Demanar l'entrada") } }; TextButton({ joining = null }) { Text("Cancel·lar") } } }
                 else {
                     item { SectionCard("Unir-me a una casa") { Button({ scanning = true }, Modifier.fillMaxWidth()) { Text("Escanejar el QR") }; Field(code, { code = it }, "O enganxeu la invitació o el codi"); FilledTonalButton({ val i = Invite.parse(code); if (i == null) vm.say("El codi no és vàlid") else if (i.project.isBlank() && !p.firebaseReady) vm.say("Amb el codi curt cal importar abans google-services.json. Amb el QR no.") else begin(i) }, enabled = code.isNotBlank()) { Text("Continuar") } } }
                     item { SectionCard("Crear una casa") {
@@ -102,8 +104,10 @@ fun qrBitmap(text: String, size: Int = 700): Bitmap {
         if (uid != null) item { Hint("Sessió: ${email ?: uid}"); if (p.houseId.isBlank()) TextButton({ vm.run { sync.signOut(); uid = null; email = null } }) { Text("Tancar la sessió") } }
     }
     when (dialog) {
-        "create" -> AskText("Nom de la casa", "Casa nostra", onDismiss = { dialog = "" }) { n -> vm.work { sync.createHouse(n, myName); SyncWorker.periodic(ui.app); sync.syncNow().getOrThrow(); tick++ } }
-        "leave" -> Confirm("Desvincular aquest mòbil?", "Deixarà de sincronitzar. Les dades que ja hi ha en aquest mòbil es conserven.", "Desvincular", { dialog = "" }) { vm.work { sync.disconnect(members.none { it.uid == uid && it.owner }) } }
+        "create" -> AskText("Nom de la casa", "Casa nostra", onDismiss = { dialog = "" }) { n -> newName = n; dialog = "createShare" }
+        "leave" -> Confirm("Desvincular aquest mòbil?", (if (p.owner) "Deixarà de sincronitzar. Com que vau crear la casa, continuareu sent-ne membre i hi podreu tornar." else "Deixarà de sincronitzar i us donareu de baixa de la casa.") + " Les dades d'aquest mòbil es conserven, i no passaran a cap altra casa si no ho demaneu.", "Desvincular", { dialog = "" }) { vm.work { if (sync.disconnect()) vm.say("Mòbil desvinculat") else { SyncWorker.soon(ui.app); vm.say("Mòbil desvinculat. La baixa s'enviarà quan torni la connexió.") } } }
+        "createShare" -> ShareChoice(p.dataHouse.isNotBlank(), { dialog = "" }) { share -> dialog = ""; vm.work { sync.createHouse(newName, myName, share); SyncWorker.periodic(ui.app); sync.syncNow().getOrThrow(); tick++ } }
+        "join" -> ShareChoice(p.dataHouse.isNotBlank(), { dialog = "" }) { share -> dialog = ""; joining?.let { j -> vm.work { sync.join(j, myName, share); joining = null } } }
     }
 }
 
@@ -140,4 +144,14 @@ fun qrBitmap(text: String, size: Int = 700): Bitmap {
         onDispose { provider?.unbindAll(); ex.shutdown() }
     }
     Box(Modifier.fillMaxSize()) { AndroidView({ view }, Modifier.fillMaxSize()); Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .55f)).navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("Enfoqueu el QR de l'altre mòbil", color = Color.White); TextButton(onCancel) { Text("Cancel·lar", color = Color.White) } } }
+}
+
+/** Abans de vincular, l'usuari decideix què passa amb les dades del mòbil. L'opció segura és la destacada quan són d'una altra casa. */
+@Composable private fun ShareChoice(otherHouse: Boolean, onDismiss: () -> Unit, onPick: (Boolean) -> Unit) {
+    val clean = "Començar sense aquestes dades"; val share = if (otherHouse) "Compartir-les igualment" else "Compartir les meves dades"
+    AlertDialog(onDismiss, title = { Text(if (otherHouse) "Les dades són d'una altra casa" else "Què fem amb les dades d'aquest mòbil?") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (otherHouse) "Les despeses i llistes d'aquest mòbil són d'una casa anterior. Si les compartiu, tots els membres de la casa nova les veuran." else "Si les compartiu, tots els membres de la casa veuran les despeses i llistes que ja teniu aquí.")
+        Hint("Si comenceu sense, es treuen d'aquest mòbil i queden en una còpia automàtica a Còpies i exportació.")
+        if (otherHouse) { Button({ onPick(false) }, Modifier.fillMaxWidth()) { Text(clean) }; TextButton({ onPick(true) }, Modifier.fillMaxWidth()) { Text(share) } } else { Button({ onPick(true) }, Modifier.fillMaxWidth()) { Text(share) }; TextButton({ onPick(false) }, Modifier.fillMaxWidth()) { Text(clean) } }
+    } }, confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Cancel·lar") } })
 }

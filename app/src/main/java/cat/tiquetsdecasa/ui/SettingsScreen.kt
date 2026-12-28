@@ -176,7 +176,8 @@ private fun Ui.setting(k: String, v: Long) = vm.save(Setting(k, v.toString()))
     }
     loaded?.let { l -> when (val c = l.check) {
         is Backup.Check.Invalid -> AlertDialog({ loaded = null }, title = { Text("No es pot restaurar") }, text = { Text(c.reason + " No s'ha canviat res.") }, confirmButton = { TextButton({ loaded = null }) { Text("D'acord") } })
-        is Backup.Check.Ok -> Confirm("Restaurar aquesta còpia?", "Del ${Dates.format(java.time.Instant.ofEpochMilli(c.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate())} (versió ${c.app}): ${c.summary["expense"] ?: 0} despeses, ${c.summary["product"] ?: 0} productes i ${c.summary["template"] ?: 0} plantilles.\n\nSubstituirà les dades actuals" + (if (ui.prefs.syncOn) ", també al mòbil sincronitzat" else "") + ". Abans se'n farà una còpia automàtica.", "Restaurar", { loaded = null }) { vm.work { app.files.restore(app.repo, l); autos = app.files.autoBackups(); vm.say("Còpia restaurada") } }
+        is Backup.Check.Ok -> if (c.house.isNotBlank() && ui.prefs.houseId.isNotBlank() && c.house != ui.prefs.houseId) AlertDialog({ loaded = null }, title = { Text("No es pot restaurar") }, text = { Text(cat.tiquetsdecasa.data.Files.OTHER_HOUSE + " No s'ha canviat res.") }, confirmButton = { TextButton({ loaded = null }) { Text("D'acord") } })
+        else Confirm("Restaurar aquesta còpia?", "Del ${Dates.format(java.time.Instant.ofEpochMilli(c.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate())} (versió ${c.app}): ${c.summary["expense"] ?: 0} despeses, ${c.summary["product"] ?: 0} productes i ${c.summary["template"] ?: 0} plantilles.\n\nSubstituirà les dades actuals" + (if (ui.prefs.syncOn) ", també al mòbil sincronitzat" else "") + ". Abans se'n farà una còpia automàtica.", "Restaurar", { loaded = null }) { vm.work { app.files.restore(app.repo, l); autos = app.files.autoBackups(); vm.say("Còpia restaurada") } }
     } }
 }
 

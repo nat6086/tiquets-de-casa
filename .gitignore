@@ -7,3 +7,4 @@ keystore/
 google-services.json
 firebase/node_modules/
 firebase/*.log
+firebase/.firebase/

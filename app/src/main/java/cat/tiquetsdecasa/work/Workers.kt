@@ -33,8 +33,10 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val app = applicationContext as TiquetsApp
-        if (!app.prefs.now().syncOn) return Result.success()
-        return if (app.sync.syncNow().isSuccess) Result.success() else if (runAttemptCount < 8) Result.retry() else Result.failure()
+        // Primer les baixes pendents: s'han d'enviar encara que aquest mòbil ja no estigui vinculat.
+        val removed = app.sync.flushRemovals()
+        if (!app.prefs.now().syncOn) return if (removed) Result.success() else Result.retry()
+        return if (app.sync.syncNow().isSuccess && removed) Result.success() else if (runAttemptCount < 8) Result.retry() else Result.failure()
     }
     companion object {
         private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
