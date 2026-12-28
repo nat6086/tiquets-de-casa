@@ -25,7 +25,7 @@ class ReceiptReviewTest {
         rule.onNodeWithText("Desar 60,04 €").assertExists(); shown("hi ha 6,03 € de diferència"); shown("2 línies per comprovar")
     }
     private fun shown(t: String) { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(t, substring = true)) }
-    private fun line(n: String) { shown(n); rule.onNodeWithText(n).performClick(); rule.waitUntilAtLeastOneExists(hasText("D'acord"), 5000); rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("D'acord")); rule.onNodeWithText("D'acord").performClick(); rule.waitUntilDoesNotExist(hasText("D'acord"), 5000) }
+    private fun line(n: String) { shown(n); rule.onNodeWithText(n).performClick(); rule.waitUntilAtLeastOneExists(hasText("Quantitat"), 5000); rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("D'acord")); rule.onNodeWithText("D'acord").performClick(); rule.waitUntilDoesNotExist(hasText("Quantitat"), 5000) }
 
     @Test fun confirmarLiniesActualitzaElTotalIElsAvisos() {
         open(false); line("Pa")
