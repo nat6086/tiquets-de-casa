@@ -26,7 +26,8 @@ import java.time.LocalDate
 @Composable fun TemplatesTab(ui: Ui) {
     val s = ui.s; var create by remember { mutableStateOf(false) }; var picking by remember { mutableStateOf(false) }; var combine by remember { mutableStateOf<List<String>?>(null) }
     var picked by remember { mutableStateOf(emptyList<String>()) }; val chosen = picked.filter { id -> s.templates.any { it.id == id } }
-    ScreenColumn {
+    Column(Modifier.fillMaxSize()) {
+    ScreenColumn(Modifier.weight(1f)) {
         item { Chips {
             FilledTonalButton({ create = true }) { Icon(Icons.Default.Add, null); Text("Crear plantilla") }
             if (s.templates.size > 1) OutlinedButton({ picking = !picking; picked = emptyList() }) { Text(if (picking) "Cancel·lar la selecció" else "Combinar plantilles") }
@@ -48,7 +49,8 @@ import java.time.LocalDate
                 }
             } }
         }
-        if (picking) item { Button({ combine = chosen }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) { Text(if (chosen.isEmpty()) "Trieu almenys una plantilla" else "Generar la llista (${chosen.size})") } }
+    }
+    if (picking) Surface(shadowElevation = 6.dp) { Button({ combine = chosen }, Modifier.fillMaxWidth().padding(16.dp, 10.dp), enabled = chosen.isNotEmpty()) { Text(if (chosen.isEmpty()) "Trieu almenys una plantilla" else "Generar la llista (${chosen.size})") } }
     }
     if (create) CreateTemplateSheet(ui) { create = false }
     combine?.let { ids -> CombineSheet(ui, ids, { combine = null }) { combine = null; picking = false; picked = emptyList() } }

@@ -1,17 +1,21 @@
 # Informe de proves (28/12/2026)
 
-## Executat i superat (versió 2.1)
+## Executat i superat (versió 2.2)
 | Què | Resultat |
 |---|---|
 | Proves de lògica (`CoreTest`, `SyncTest`) | 44 de 44 |
+| Lectura de llistes, dies i combinació (`TemplateImportTest`) | 12 de 12 |
 | Repositori amb Room i SQLite (`RepoRoomTest`, Robolectric) | 6 de 6 |
 | Regles de Firestore a l'emulador (`rules.test.js`) | 13 de 13 |
 | Dos mòbils contra l'emulador de Firebase (`SyncDeviceTest`) | 4 de 4 |
-| Aplicació oberta en un emulador d'Android 14 (`AppSmokeTest`) | 1 d'1 |
+| Aplicació oberta en un emulador d'Android 14 (`AppSmokeTest`) | 2 de 2 |
+| PDF per dies, amb text i escanejat, llegits a l'emulador (`ImportDeviceTest`) | 2 de 2 |
 
 `SyncDeviceTest` fa servir el codi real de l'aplicació, dues bases de dades Room, dos comptes, les regles reals i el mode avió de l'emulador. Comprova: invitació amb QR generat i llegit, confirmació, un sol ús, revocació, edicions simultànies, tiquet duplicat, feina sense connexió, desvinculació i revocació sense connexió, aïllament entre cases, bloqueig de còpies d'una altra casa i retorn de la creadora.
 
 `AppSmokeTest` passa per les cinc seccions i tots els apartats de configuració, desa una despesa i comprova que hi és després de recrear la pantalla.
+
+A més, s'ha llegit el PDF real de set dies (203 productes): la suma dels dies dona exactament la quantitat setmanal en 44 dels 56 productes, i la resta difereix perquè els dos documents ho expressen diferent (21 ous necessaris i 24 per comprar, 1 manat i 15 g…).
 
 ## NO provat
 - El projecte real `tiquets-de-casa`: les proves fan servir l'emulador oficial, no els vostres servidors.
