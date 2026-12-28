@@ -48,7 +48,8 @@ data class ParsedLine(
     val name: String, val cents: Long, val qty: Double = 1.0, val unit: MeasureUnit = MeasureUnit.U, val unitCents: Long? = null, val kind: LineKind = LineKind.PRODUCT,
     val netQty: Double? = null, val netUnit: MeasureUnit? = null, val low: Boolean = false, /** Índex de la línia a què s'aplica un descompte. */ val discountFor: Int? = null,
 )
-data class ParsedReceipt(val storeId: String?, val parser: String, val date: LocalDate?, val minute: Int?, val lines: List<ParsedLine>, val total: Long?) {
+data class ParsedReceipt(val storeId: String?, val parser: String, val date: LocalDate?, val minute: Int?, val lines: List<ParsedLine>, val total: Long?,
+    /** El total està confirmat per una altra dada del tiquet (la suma de línies, el pagament menys el canvi, la targeta o l'IVA). */ val totalSure: Boolean = false) {
     val sum get() = lines.sumOf { it.cents }
     val difference get() = total?.let { it - sum }
     val warnings: List<String> get() = buildList {
@@ -70,7 +71,7 @@ object ReceiptParser {
     private val weight = Regex("(\\d{1,3}\\s?[.,]\\s?\\d{2,3})\\s*(kg|l|lt|litres|litros)\\b\\.?\\s*[xX*×]?\\s*(\\d{1,4}\\s?[.,]\\s?\\d{2,3})\\s*(?:€|EUR|eur)?\\s*/?\\s*(?:kg|l|lt)?", RegexOption.IGNORE_CASE)
     private val mult = Regex("(\\d{1,3})\\s*(?:u|ud|uds|un)?\\.?\\s*[xX*×]\\s*(\\d{1,4}\\s?[.,]\\s?\\d{2})\\b")
     private val stop = Regex("\\b(sub ?total|total|tarjeta|targeta|credit|debit|visa|mastercard|efectivo|efectiu|metalico|metal lic|cambio|canvi|entregado|entregat|lliurat|iva|base|cuota|quota|bizum|importe|import|a pagar|pagado|pagat|pagament|pago|" +
-        "puntos|punts|autoritzacio|autorizacion|contactless|operacio|operacion|nif|cif|telefon|telefono|tel|factura|ticket|tiquet|caixa|caja|impuestos|impostos|articulos|articles|arrodoniment|redondeo|saldo|num|p unit|descripcion|descripcio|gracias|gracies)\\b")
+        "lliurament|entrega|puntos|punts|autoritzacio|autorizacion|contactless|operacio|operacion|nif|cif|telefon|telefono|tel|factura|ticket|tiquet|caixa|caja|impuestos|impostos|articulos|articles|arrodoniment|redondeo|saldo|num|p unit|descripcion|descripcio|gracias|gracies)\\b")
     private val saving = Regex("\\b(ha ahorrado|has ahorrado|ahorro total|total ahorro|total estalvi|estalvi total|heu estalviat|has estalviat|ha estalviat|total descuentos?|total descomptes?|total dto)\\b")
     private val discount = Regex("\\b(dto|dte|desc|descuento|descompte|promo|promocion|promocio|oferta|rebaja|rebaixa|cupon|cupo|vale|val|bonificacio|bonificacion|2a unitat|2a unidad|estalvi|ahorro|xec|cheque|lidl plus)\\b")
     private val net = Regex("(?:(\\d{1,2})\\s?[xX]\\s?)?(\\d{1,4}(?:[.,]\\d{1,3})?)\\s?(kg|grs?|g|ml|cl|lt|l)\\b", RegexOption.IGNORE_CASE)
@@ -85,8 +86,11 @@ object ReceiptParser {
         val texts = rows.map { fixDigits(it.text) }
         val store = detectStore(texts, stores)
         val profile = profiles[store?.id]
+        // Encara que no es reconegui la botiga, si gairebé tot comença amb un nombre d'unitats és que el tiquet va així.
+        val priced = texts.filter { t -> endPrice.containsMatchIn(t) && t.count { it.isLetter() } >= 3 }
+        val leading = profile?.leadingQty == true || priced.size >= 5 && priced.count { Regex("^\\s*\\d{1,2}\\s+\\p{L}").containsMatchIn(it) } >= priced.size * .6
+        var lastProduct = -1
         val lines = mutableListOf<ParsedLine>()
-        val totals = mutableListOf<Long>()
         var pending: String? = null
         var pendingDetail: Pair<Double, MeasureUnit>? = null
         var closed = false
@@ -98,16 +102,18 @@ object ReceiptParser {
             if (n.isEmpty()) return@forEachIndexed
             val m = endPrice.find(t)
             val cents = m?.let { price(it.groupValues[1]) }
-            if (awaitingTotal) { awaitingTotal = false; if (cents != null && t.none { it.isLetter() && it !in "EUReur" }) { totals += cents; return@forEachIndexed } }
+            if (awaitingTotal) { awaitingTotal = false; if (cents != null && t.none { it.isLetter() && it !in "EUReur" }) return@forEachIndexed }
             if (saving.containsMatchIn(n)) return@forEachIndexed
-            if (Regex("\\btotal\\b").containsMatchIn(n) && !n.contains("subtotal") && !n.contains("sub total") && !Regex("total (iva|base|cuota|quota|articles|articulos|unitats|unidades|impost)").containsMatchIn(n)) {
-                if (cents != null) totals += cents else awaitingTotal = true
+            if (isTotal(n) && !n.contains("subtotal") && !n.contains("sub total") && !Regex("total (iva|base|cuota|quota|articles|articulos|unitats|unidades|impost)").containsMatchIn(n)) {
+                if (cents == null) awaitingTotal = true
                 if (cents != null || lines.isNotEmpty()) closed = true
                 pending = null; return@forEachIndexed
             }
             if (closed) return@forEachIndexed
             val w = weight.find(t)
             val isDiscount = discount.containsMatchIn(n)
+            // "DEVOLUCIÓ 33,93" sense res més és el canvi; "DEVOLUCIÓ PANTALÓ" és un producte retornat.
+            if (change.matches(n.replace(Regex("[\\d ]+$"), ""))) { pending = null; return@forEachIndexed }
             if (!isDiscount && stop.containsMatchIn(n) && w == null) { pending = null; return@forEachIndexed }
             // Una data o una hora no és cap producte.
             if (Dates.parse(t) != null && Regex("\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}").containsMatchIn(t) && w == null) { pending = null; return@forEachIndexed }
@@ -119,6 +125,7 @@ object ReceiptParser {
                 val uc = num(w.groupValues[3])?.let { (it * 100).roundToLong() }
                 val rest = endPrice.find(t.substring(w.range.last + 1))?.let { price(it.groupValues[1]) }
                 val p = pending
+                lastProduct = i
                 if (rest != null && p != null) { lines += ParsedLine(p, rest, q, u, uc, low = row.confidence < 0.55f || uc == null || abs(q * uc - rest) > 2.5); pending = null }
                 else if (lines.isNotEmpty() && uc != null && abs(q * uc - lines.last().cents) <= 2.5) lines[lines.lastIndex] = lines.last().copy(qty = q, unit = u, unitCents = uc, netQty = null, netUnit = null)
                 else if (rest != null) lines += ParsedLine("Producte a pes sense nom", rest, q, u, uc, low = true)
@@ -138,8 +145,10 @@ object ReceiptParser {
                 else pendingDetail = q to MeasureUnit.U
                 return@forEachIndexed
             }
+            // "ENTRADA 19:59 SORTIDA 20:30" no pot ser el nom d'un producte.
+            if (cents == null && Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(t)) { pending = null; return@forEachIndexed }
             if (cents == null) {
-                if (t.count { it.isLetter() } >= 3) pending = if (profile?.leadingQty == true) t.replace(Regex("^\\d{1,3}\\s+"), "") else t
+                if (t.count { it.isLetter() } >= 3) pending = if (leading) t.replace(Regex("^\\d{1,3}\\s+"), "") else t
                 return@forEachIndexed
             }
             var name = t.substring(0, m!!.range.first).trim()
@@ -149,7 +158,9 @@ object ReceiptParser {
                 name = p
             }
             pending = null
-            if (isDiscount && cents != 0L) {
+            if (cents == 0L) return@forEachIndexed // "PÀRQUING 0,00"
+            lastProduct = i
+            if (isDiscount) {
                 val target = lines.indexOfLast { it.kind == LineKind.PRODUCT }.takeIf { it == lines.lastIndex && it >= 0 && abs(cents) <= lines[it].cents }
                 // Un descompte imprès en positiu es resta, però es marca perquè es revisi.
                 lines += ParsedLine(name.trim(), -abs(cents), kind = LineKind.DISCOUNT, discountFor = target, low = cents > 0 || row.confidence < 0.55f)
@@ -161,23 +172,58 @@ object ReceiptParser {
             if (w == null && x != null) { qty = x.groupValues[1].toDouble(); uc = price(x.groupValues[2]); name = name.replace(x.value, "").trim(); strong = true }
             if (!strong) {
                 val up = endPrice.find(name)?.let { price(it.groupValues[1]) to it.range.first }
-                val lq = Regex("^(\\d{1,3})\\s+(?=\\p{L})").find(name)
+                val lq = Regex("^(\\d{1,3})\\s+(?=\\p{L}|\\d{1,3}\\s?%)").find(name)
                 val q = lq?.groupValues?.get(1)?.toDouble()
                 if (up?.first != null && q != null && abs(q * up.first!! - cents) <= 1) { qty = q; uc = up.first; name = name.substring(0, up.second).trim().substring(lq.value.length) }
-                else if (up?.first != null && up.first!! > 0 && cents % up.first!! == 0L && cents / up.first!! in 1..99) { qty = (cents / up.first!!).toDouble(); uc = up.first; name = name.substring(0, up.second).trim(); if (lq != null && profile?.leadingQty == true) name = name.substring(lq.value.length) }
-                else if (q != null && q > 0 && profile?.leadingQty == true) { qty = q; name = name.substring(lq.value.length) }
+                else if (up?.first != null && up.first!! > 0 && cents % up.first!! == 0L && cents / up.first!! in 1..99) { qty = (cents / up.first!!).toDouble(); uc = up.first; name = name.substring(0, up.second).trim(); if (lq != null && leading) name = name.substring(lq.value.length) }
+                else if (q != null && q > 0 && leading) { qty = q; name = name.substring(lq.value.length) }
             }
             pendingDetail?.let { (q, u) -> if (!strong && qty == 1.0) { qty = q; unit = u } }; pendingDetail = null
             lines += product(name, cents, qty, uc, row.confidence, unit)
         }
 
         val sum = lines.sumOf { it.cents }
-        val total = totals.firstOrNull { it == sum } ?: totals.firstOrNull { it != 0L } ?: totals.firstOrNull()
+        val (total, sure) = findTotal(texts, sum, lines.isNotEmpty(), lastProduct)
         val date = texts.firstNotNullOfOrNull { Dates.parse(it)?.takeIf { d -> d <= today.plusDays(1) && d.year >= today.year - 10 } }
         val minute = texts.firstNotNullOfOrNull { t -> Regex("(?<![\\d:])([01]?\\d|2[0-3]):([0-5]\\d)(?::[0-5]\\d)?(?![\\d])").find(t)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() } }
         // Sense línies però amb total (gasolinera, restaurant…): una sola línia, marcada per revisar.
-        val final = if (lines.isEmpty() && total != null) listOf(ParsedLine("Compra" + (store?.let { " a ${it.name}" } ?: ""), total, low = true)) else lines
-        return ParsedReceipt(store?.id, profile?.name ?: "Genèric", date, minute, final, total)
+        val final = if (lines.isEmpty() && total != null) listOf(ParsedLine("Compra" + (store?.let { " a ${it.name}" } ?: ""), total, low = true))
+            // Si tot quadra al cèntim amb el total, els preus són bons: només es demana revisar el que té un problema concret.
+            else if (total == sum) lines.map { it.copy(low = suspicious(it)) } else lines
+        return ParsedReceipt(store?.id, profile?.name ?: "Genèric", date, minute, final, total, sure)
+    }
+
+    private fun suspicious(l: ParsedLine) = l.name.count { it.isLetter() } < 3 || l.kind == LineKind.PRODUCT && l.unitCents != null && abs(l.qty * l.unitCents - l.cents) > 2.5
+    private fun distance(a: String, b: String): Int { var p = IntArray(b.length + 1) { it }; for (i in 1..a.length) { val c = IntArray(b.length + 1); c[0] = i; for (j in 1..b.length) c[j] = minOf(p[j] + 1, c[j - 1] + 1, p[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1); p = c }; return p[b.length] }
+    /** També "T0TAL" o "TOTAI", que l'OCR confon sovint amb lletres altes. */
+    private fun isTotal(n: String) = n.split(" ").any { it == "total" || it.length in 5..6 && it.startsWith("t") && distance(it.replace('0', 'o').replace('1', 'l'), "total") <= 1 }
+    private val change = Regex("^(devolucio|canvi|cambio|su cambio|el seu canvi|retorn|a devolver|a tornar)$")
+    private val amounts = Regex("(?<![\\d.,])(\\d{1,3}(?:\\.\\d{3})+|\\d{1,4})\\s?[,.]\\s?\\d{2}(?![\\d.,]|\\s?%)")
+
+    /**
+     * Total del tiquet. La taula de l'IVA també té una fila "TOTAL", però amb la base sense impostos: no s'agafa mai com a total.
+     * Es busca una xifra que confirmin dues dades independents; si no n'hi ha cap, retorna la millor i ho marca com a no segura.
+     */
+    private fun findTotal(texts: List<String>, sum: Long, hasLines: Boolean, lastProduct: Int): Pair<Long?, Boolean> {
+        val norm = texts.map { TextMatch.norm(it) }
+        fun prices(i: Int) = amounts.findAll(texts[i]).mapNotNull { m -> price(m.value)?.let { c -> if (texts[i].substring(0, m.range.first).trimEnd().endsWith("-") || texts[i].substring(m.range.last + 1).startsWith("-")) -c else c } }.toList()
+        /** L'import de la fila o, si l'OCR l'ha separat, el de la fila següent que només té xifres. */
+        fun at(i: Int): Long? = prices(i).lastOrNull() ?: (i + 1).takeIf { it < texts.size && texts[it].none { c -> c.isLetter() && c !in "EUReur" } }?.let { prices(it).firstOrNull() }
+// Comença la taula de l'IVA: la capçalera (sense imports) o una fila "4% 18,57 0,74". Un "Base imposable 27,64" solt no n'és cap.
+        val tax = norm.indices.firstOrNull { i -> i > lastProduct && (Regex("\\b(base|quota|cuota)\\b").containsMatchIn(norm[i]) && prices(i).isEmpty() || Regex("^\\s*\\d{1,2}([.,]\\d+)?\\s?%").containsMatchIn(texts[i]) && prices(i).size >= 2) } ?: texts.size
+        val rows = norm.indices.filter { isTotal(norm[it]) && "subtotal" !in norm[it] && "sub total" !in norm[it] && !saving.containsMatchIn(norm[it]) && !Regex("total (iva|base|cuota|quota|articles|articulos|unitats|unidades|impost)").containsMatchIn(norm[it]) }
+        val main = rows.filter { it < tax }.mapNotNull { at(it) }
+        // Base + quota = total amb impostos.
+        val withTax = rows.filter { it > tax }.firstNotNullOfOrNull { i -> prices(i).takeIf { it.size == 2 }?.sum() }
+        fun find(r: String) = norm.indices.firstOrNull { it > lastProduct && it < tax && Regex(r).containsMatchIn(norm[it]) }?.let { at(it) }
+        val paid = find("\\b(lliurament|lliurat|entregado|entregat|entrega|efectiu|efectivo)\\b"); val back = find("\\b(devolucio|canvi|cambio|retorn)\\b")
+        val cash = if (paid != null && back != null && paid >= back) paid - back else null
+        val card = find("\\b(tarjeta|targeta|visa|mastercard|bizum|credit|debit)\\b")
+        val known = main.distinct() + listOfNotNull(withTax, cash, card)
+        val loose = norm.indices.filter { it > lastProduct && it < tax }.flatMap { prices(it) }
+        if (hasLines && sum != 0L && (sum in known || sum in loose)) return sum to true
+        known.firstOrNull { c -> c != 0L && known.count { it == c } > 1 }?.let { return it to true }
+        return (main.firstOrNull { it != 0L } ?: withTax ?: cash ?: card ?: main.firstOrNull()) to false
     }
 
     private fun product(name: String, cents: Long, qty: Double, uc: Long?, conf: Float, unit: MeasureUnit = MeasureUnit.U): ParsedLine {
@@ -208,15 +254,28 @@ object ReceiptParser {
             val i = src.indexOfFirst { l -> names.any { " $it " in l } }
             if (i < 0) null else Triple(s, i, names.filter { n -> src.any { " $n " in it } }.maxOf { it.length })
         }
+        // Amb el paper arrugat l'OCR pot fallar una o dues lletres, o separar-les.
+        fun near(): Store? {
+            if (texts.take(12).any { "46103834" in it.filter { c -> c.isDigit() } }) stores.firstOrNull { it.id == "store_mercadona" && !it.archived && !it.deleted }?.let { return it }
+            val words = head.flatMap { it.trim().split(" ") } + head.map { it.replace(" ", "") }
+            return stores.filter { it.supermarket && !it.archived && !it.deleted }.mapNotNull { s -> val n = TextMatch.norm(s.name).replace(" ", ""); if (n.length < 6) null else words.filter { abs(it.length - n.length) <= 2 }.minOfOrNull { distance(it, n) }?.takeIf { it <= if (n.length >= 8) 2 else 1 }?.let { s to it } }.minByOrNull { it.second }?.first
+        }
         // Un nom propi mana sobre un tipus genèric ("bar", "farmàcia").
         val best = compareBy<Triple<Store, Int, Int>>({ if (it.first.supermarket) 0 else 1 }, { it.second }, { -it.third })
-        return hits(head).minWithOrNull(best)?.first ?: hits(all).filter { it.first.supermarket }.minWithOrNull(best)?.first
+        val direct = hits(head).minWithOrNull(best)?.first
+        return direct?.takeIf { it.supermarket } ?: near() ?: direct ?: hits(all).filter { it.first.supermarket }.minWithOrNull(best)?.first
     }
 }
 
 /** Línia editable a la pantalla de revisió. */
 data class DraftLine(val line: ExpenseLine, val original: String, val matchedItemId: String? = null, val categoryGuessed: Boolean = true)
-data class ReceiptDraft(val expense: Expense, val lines: List<DraftLine>, val parser: String, val total: Long?, val warnings: List<String>)
+data class ReceiptDraft(val expense: Expense, val lines: List<DraftLine>, val parser: String, val total: Long?, val warnings: List<String>, val totalSure: Boolean = false, val dateFound: Boolean = true) {
+    /**
+     * Total que correspon després de revisar les línies: la seva suma, tret que l'usuari l'hagi escrit ([typed]) o que el tiquet el confirmi
+     * per una altra banda. En aquest últim cas una diferència vol dir que encara hi ha alguna línia malament.
+     */
+    fun totalAfterReview(now: List<DraftLine>, current: Long?, typed: Boolean): Long? = if (typed || totalSure) current else now.sumOf { it.line.cents }
+}
 
 object ReceiptBuilder {
     fun draft(s: Snapshot, p: ParsedReceipt, today: LocalDate, payerId: String?, photo: String = ""): ReceiptDraft {
@@ -243,7 +302,7 @@ object ReceiptBuilder {
         val marked = lines.map { it.copy(line = it.line.copy(offList = hadList && it.line.kind == LineKind.PRODUCT && it.matchedItemId == null)) }
         val linked = e.copy(listId = if (marked.any { it.matchedItemId != null }) list?.id else null)
         val plan = if (Stats.isShopping(s, linked)) Stats.suggestPlanning(s, linked, marked.map { it.line }).planning else Planning.NONE
-        return ReceiptDraft(linked.copy(planning = plan), marked, p.parser, p.total, p.warnings)
+        return ReceiptDraft(linked.copy(planning = plan), marked, p.parser, p.total, p.warnings, p.totalSure, p.date != null)
     }
 
     private fun matchItem(s: Snapshot, name: String, storeId: String?, items: List<ShoppingItem>): ShoppingItem? {
@@ -265,7 +324,7 @@ object ReceiptBuilder {
         val r = s.rules.firstOrNull { it.text == TextMatch.norm(l.name) }
         val pid = l.productId ?: productFor(s, l.name, storeId)
         val p = s.productById[pid]
-        val sec = Sections.category(Sections.guess(l.name))
+        val sec = Sections.categoryOf(l.name)
         val store = s.storeById[storeId]?.categoryId
         val (c, sc) = when { r?.categoryId != null -> r.categoryId to r.subcategoryId; p?.categoryId != null -> p.categoryId to p.subcategoryId; sec.first != null -> sec; store != null -> store to null; else -> Ledger.OTHER to null }
         val nec = r?.necessity?.takeIf { it != Necessity.NONE } ?: p?.necessity ?: Necessity.NONE

@@ -179,25 +179,43 @@ class ScanViewModel(a: Application) : AndroidViewModel(a) {
     }
 }
 
-@Composable private fun ReceiptEditor(ui: Ui, draft: ReceiptDraft, title: String, onBack: () -> Unit, hasPhoto: Boolean, onSave: (ReceiptDraft, Set<String>, Boolean) -> Unit) {
+@Composable internal fun ReceiptEditor(ui: Ui, draft: ReceiptDraft, title: String, onBack: () -> Unit, hasPhoto: Boolean, onSave: (ReceiptDraft, Set<String>, Boolean) -> Unit) {
     val s = ui.s; val sig = LocalSignal.current; val isNew = s.expenseById[draft.expense.id] == null
-    var e by remember { mutableStateOf(draft.expense) }; var lines by remember { mutableStateOf(draft.lines) }; var total by remember { mutableStateOf(Money.input(draft.expense.totalCents)) }
+    var e by remember { mutableStateOf(draft.expense) }; var lines by remember { mutableStateOf(draft.lines) }; var total by remember { mutableStateOf(Money.input(draft.expense.totalCents)) }; var typed by remember { mutableStateOf(false) }; var dated by remember { mutableStateOf(draft.dateFound) }
     val marks = remember { mutableStateMapOf<String, Boolean>().apply { draft.lines.forEach { l -> l.matchedItemId?.let { put(it, true) } } } }
     var edit by remember { mutableStateOf<DraftLine?>(null) }; var keep by remember { mutableStateOf(ui.prefs.keepPhotos) }; var askDup by remember { mutableStateOf(false) }; var askDiff by remember { mutableStateOf(false) }
     val tc = Money.parse(total); val sum = lines.sumOf { it.line.cents }; val diff = (tc ?: sum) - sum; val dup = tc?.let { Ledger.duplicatesOf(e.copy(totalCents = it), s.expenses) }.orEmpty(); val low = lines.count { it.line.lowConfidence }
+    /** Qualsevol canvi o confirmació de línies passa per aquí: el total segueix les línies revisades. */
+    fun reviewed(l: List<DraftLine>) { lines = l; draft.totalAfterReview(l, Money.parse(total), typed)?.let { if (it != Money.parse(total)) total = Money.input(it) } }
+    fun useSum() { total = Money.input(sum); typed = true }
     fun finish(dupOk: Boolean) = onSave(draft.copy(expense = e.copy(totalCents = tc!!, duplicateOk = e.duplicateOk || dupOk, kind = if (e.kind == ExpenseKind.RECEIPT && tc < 0) ExpenseKind.REFUND else e.kind), lines = lines.mapIndexed { i, l -> l.copy(line = l.line.copy(sort = i)) }), marks.filterValues { it }.keys.toSet(), keep && hasPhoto)
     fun trySave() { if (diff != 0L) askDiff = true else if (dup.isNotEmpty() && !e.duplicateOk) askDup = true else finish(false) }
 
     Scaffold(topBar = { TopBar(title, onBack) }, contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = { Surface(shadowElevation = 6.dp) { Column(Modifier.navigationBarsPadding().padding(16.dp)) {
-        Text(if (diff == 0L) "Les línies quadren amb el total" else "Diferència de ${Money.format(diff)} entre línies i total", color = if (diff == 0L) sig.good else sig.bad, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (diff == 0L) "Les línies quadren amb el total" else "Diferència de ${Money.format(diff)} entre línies i total", Modifier.weight(1f), color = if (diff == 0L) sig.good else sig.bad, style = MaterialTheme.typography.bodyMedium)
+            if (diff != 0L) TextButton({ useSum() }) { Text("Usar ${Money.format(sum)}") }
+        }
         Button({ trySave() }, Modifier.fillMaxWidth(), enabled = tc != null && lines.isNotEmpty() && !ui.vm.busy) { Text("Desar ${tc?.let { Money.format(it) } ?: ""}") } } } }) { pad ->
         ScreenColumn(Modifier.padding(pad)) {
-            if (isNew) { draft.warnings.forEach { w -> item { AlertRow(w, 2) {} } }; if (draft.parser.isNotBlank()) item { Hint("Lector: ${draft.parser}. Comproveu les dades abans de desar.") } }
+            if (isNew) {
+                // Els avisos es calculen a cada moment: desapareixen quan el problema està resolt.
+                val warnings = buildList {
+                    if (e.storeId == null) add("No s'ha reconegut l'establiment. Trieu-lo aquí sota.")
+                    if (!dated) add("No s'ha trobat la data. S'ha posat la d'avui.")
+                    if (draft.total == null && !typed) add("No s'ha trobat el total: s'ha posat la suma de les línies.")
+                    if (diff != 0L) add("Les línies sumen ${Money.format(sum)} i el total és ${Money.format(tc ?: 0)}: hi ha ${Money.format(kotlin.math.abs(diff))} de diferència." + if (draft.totalSure) " El total surt confirmat al tiquet: deu faltar o sobrar alguna línia." else "")
+                }
+                warnings.forEach { w -> item { AlertRow(w, 2) {} } }
+                if (low > 0) item { SectionCard { Text("$low línies per comprovar", fontWeight = FontWeight.SemiBold); Hint("Són les marcades amb ⚠. Compareu-les amb el tiquet i toqueu les que calgui corregir."); FilledTonalButton({ reviewed(lines.map { it.copy(line = it.line.copy(lowConfidence = false)) }) }) { Text("Ja les he comprovat totes") } } }
+                 if (draft.parser.isNotBlank()) item { Hint("Lector: ${draft.parser}. Comproveu les dades abans de desar.") } }
             if (dup.isNotEmpty() && !e.duplicateOk) item { AlertRow("Ja hi ha un tiquet amb la mateixa data i import: ${Export.title(s, dup[0])}.", 3) { ui.go("expense/${dup[0].id}") } }
             item { SectionCard {
                 StorePicker(ui, e.storeId) { e = e.copy(storeId = it) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { DateField("Data", LocalDate.ofEpochDay(e.date), Modifier.weight(1.4f)) { if (it != null) e = e.copy(date = it.toEpochDay()) }; TimeField(e.minute, Modifier.weight(1f)) { e = e.copy(minute = it) } }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Field(total, { total = it }, "Total", Modifier.weight(1f), true, tc == null, suffix = "€"); Picker("Qui ha pagat", s.personById[e.payerId], s.persons.filter { it.payer && !it.archived }.sortedBy { it.sort }, { it.name }, Modifier.weight(1f), "Sense indicar") { e = e.copy(payerId = it?.id) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { DateField("Data", LocalDate.ofEpochDay(e.date), Modifier.weight(1.4f)) { if (it != null) { e = e.copy(date = it.toEpochDay()); dated = true } }; TimeField(e.minute, Modifier.weight(1f)) { e = e.copy(minute = it) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Field(total, { total = it; typed = true }, "Total", Modifier.weight(1f), true, tc == null, suffix = "€"); Picker("Qui ha pagat", s.personById[e.payerId], s.persons.filter { it.payer && !it.archived }.sortedBy { it.sort }, { it.name }, Modifier.weight(1f), "Sense indicar") { e = e.copy(payerId = it?.id) } }
+                val read = draft.total
+                if (isNew && read != null && tc != read) Row(verticalAlignment = Alignment.CenterVertically) { Hint("Total llegit al tiquet: ${Money.format(read)}", Modifier.weight(1f)); TextButton({ total = Money.input(read); typed = true }) { Text("Recuperar-lo") } }
                 Picker("Per a qui", s.personById[e.beneficiaryId], s.persons.filter { it.beneficiary && !it.archived }.sortedBy { it.sort }, { it.name }, none = "Sense indicar") { e = e.copy(beneficiaryId = it?.id) }
                 Hint("Planificació"); ChoiceChips(Planning.entries, e.planning, { it.label }) { e = e.copy(planning = it, planningConfirmed = it != Planning.NONE) }
             } }
@@ -214,9 +232,9 @@ class ScanViewModel(a: Application) : AndroidViewModel(a) {
             item { Field(e.notes, { e = e.copy(notes = it) }, "Notes", single = false); SwitchRow("Puntual i extraordinària", e.extraordinary, "No s'extrapola a la previsió del mes.") { e = e.copy(extraordinary = it) }; if (hasPhoto) SwitchRow("Desar la fotografia original", keep, "Es queda en aquest mòbil; no se sincronitza.") { keep = it } }
         }
     }
-    edit?.let { d -> LineDialog(ui, d, lines, { edit = null }, { lines = lines.filter { it.line.id != d.line.id }.map { if (it.line.discountFor == d.line.id) it.copy(line = it.line.copy(discountFor = null)) else it }; edit = null }) { n -> lines = if (lines.any { it.line.id == n.line.id }) lines.map { if (it.line.id == n.line.id) n else it } else lines + n; edit = null } }
+    edit?.let { d -> LineDialog(ui, d, lines, { edit = null }, { reviewed(lines.filter { it.line.id != d.line.id }.map { if (it.line.discountFor == d.line.id) it.copy(line = it.line.copy(discountFor = null)) else it }); edit = null }) { n -> reviewed(if (lines.any { it.line.id == n.line.id }) lines.map { if (it.line.id == n.line.id) n else it } else lines + n); edit = null } }
     if (askDiff) AlertDialog({ askDiff = false }, title = { Text("Les línies no quadren") }, text = { Text("Hi ha ${Money.format(diff)} de diferència. Podeu desar-ho amb una línia d'ajust, usar la suma de les línies com a total o continuar revisant.") },
-        confirmButton = { TextButton({ askDiff = false; if (dup.isNotEmpty() && !e.duplicateOk) askDup = true else finish(false) }) { Text("Desar amb ajust") } }, dismissButton = { Row { TextButton({ askDiff = false }) { Text("Revisar") }; TextButton({ total = Money.input(sum); askDiff = false }) { Text("Usar la suma") } } })
+        confirmButton = { TextButton({ askDiff = false; if (dup.isNotEmpty() && !e.duplicateOk) askDup = true else finish(false) }) { Text("Desar amb ajust") } }, dismissButton = { Row { TextButton({ askDiff = false }) { Text("Revisar") }; TextButton({ useSum(); askDiff = false }) { Text("Usar la suma") } } })
     if (askDup) AlertDialog({ askDup = false }, title = { Text("Possible duplicat") }, text = { Text("Ja teniu una despesa del mateix dia i import. Si és la mateixa compra, no la deseu: es comptaria dues vegades.") }, confirmButton = { TextButton({ askDup = false; finish(true) }) { Text("És una altra compra") } }, dismissButton = { TextButton({ askDup = false }) { Text("Cancel·lar") } })
 }
 

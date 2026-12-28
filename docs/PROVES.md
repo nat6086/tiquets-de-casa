@@ -1,9 +1,9 @@
 # Informe de proves (28/12/2026)
 
-## Executat i superat (versió 2.2)
+## Executat i superat (versió 2.2.1)
 | Què | Resultat |
 |---|---|
-| Proves de lògica (`CoreTest`, `SyncTest`) | 44 de 44 |
+| Proves de lògica (`CoreTest`, `SyncTest`) | 47 de 47 |
 | Lectura de llistes, dies i combinació (`TemplateImportTest`) | 12 de 12 |
 | Repositori amb Room i SQLite (`RepoRoomTest`, Robolectric) | 6 de 6 |
 | Regles de Firestore a l'emulador (`rules.test.js`) | 13 de 13 |
@@ -17,11 +17,13 @@
 
 A més, s'ha llegit el PDF real de set dies (203 productes): la suma dels dies dona exactament la quantitat setmanal en 44 dels 56 productes, i la resta difereix perquè els dos documents ho expressen diferent (21 ous necessaris i 24 per comprar, 1 manat i 15 g…).
 
+Un tiquet real de Mercadona (66,07 €, 26 línies, paper arrugat) transcrit de la fotografia surt quadrat i sense línies dubtoses. La fotografia no s'ha tornat a llegir amb l'OCR del mòbil després de la correcció.
+
 ## NO provat
 - El projecte real `tiquets-de-casa`: les proves fan servir l'emulador oficial, no els vostres servidors.
 - Dos telèfons físics: les proves simulen els dos mòbils dins d'un mateix emulador.
 - La càmera (tiquets i QR), l'OCR, la veu, les notificacions, TalkBack, la lletra gran i les tauletes. Ningú no ha revisat visualment les pantalles.
-- **Tiquets reals.**
+- **Tiquets reals** d'altres establiments.
 - L'enviament en segon pla amb l'aplicació tancada (WorkManager).
 
 ## Les 30 proves demanades

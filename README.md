@@ -1,4 +1,4 @@
-# Tiquets de casa 2.2
+# Tiquets de casa 2.2.1
 
 Aplicació Android per a despeses familiars, compra compartida i estalvi. Kotlin, Jetpack Compose, Room, OCR local i sincronització opcional amb Firebase.
 

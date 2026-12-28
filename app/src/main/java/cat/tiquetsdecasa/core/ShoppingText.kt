@@ -84,7 +84,13 @@ object Sections {
         "Higiene personal" to "gel xampu condicionador desodorant dents raspall sabo crema compresa maquineta cotó bastonets", "Mascotes" to "pinso crispies sorra premis antiparasitari", "Llar" to "pila bombeta recipient carmanyola ambientador", "Cotxe" to "parabrisa motor",
     ).flatMap { (s, w) -> w.split(" ").map { (TextMatch.tokens(it).firstOrNull() ?: TextMatch.norm(it)) to s } }.toMap()
 
-    fun guess(name: String): String = TextMatch.tokens(name).firstNotNullOfOrNull { words[it] } ?: "Altres"
+    /** Productes que cal reconèixer per una paraula concreta, encara que n'hi hagi una altra de més general ("GEL WC", "TIRES MICROFIBRA"). */
+    private val priority = mapOf("Neteja de la llar" to "wc parquet mobles mfibra microfibra lleixiu", "Lactis i formatges" to "kefir", "Fruita i verdura" to "iceberg pebrot", "Pa i preparats" to "panet panets").flatMap { (s, w) -> w.split(" ").map { it to s } }.toMap()
+    private val sweets = "xiclet xiclets llaminadures llaminadura caramel caramels chicle gominolas golosines".split(" ").toSet()
+    /** Categoria comptable suggerida pel nom del producte. */
+    fun categoryOf(name: String): Pair<String?, String?> = if (TextMatch.norm(name).split(" ").any { it in sweets }) "cat_alimentacio" to "sub_dolcos" else category(guess(name))
+
+    fun guess(name: String): String = TextMatch.norm(name).split(" ").firstNotNullOfOrNull { priority[it] } ?: TextMatch.tokens(name).firstNotNullOfOrNull { words[it] } ?: "Altres"
 
     /** Categoria i subcategoria comptables suggerides per secció. */
     fun category(section: String): Pair<String?, String?> = when (section) {

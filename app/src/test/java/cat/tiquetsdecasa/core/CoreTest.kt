@@ -235,6 +235,46 @@ class CoreTest {
         assertEquals(5, h.zeroDays); assertEquals(6, h.topWeekday); assertEquals(280, h.weekdayAvg); assertEquals(1500, h.weekendAvg); assertEquals(4400L / 7, h.afterPayday)
     }
 
+    private val catala = """
+        MERGAD0NA, S.A.
+        29/09/2026 20:30 OP:1000000
+        Descripció P. Unit Imp.(€)
+        1 LLET TROPICAL 1,20
+        2 AIGUA 8L 0,95 1,90
+        1 GEL WC 0,95
+        1 XICLET 1,00
+        2 PANET 11 UN 1,14 2,28
+        1 COGOMBRE
+        0,632 kg 1,70 €/kg 1,07
+        1 PARQUING 0,00
+        ENTRADA 19:59 SORTIDA 20:30
+        TOTAL (€) 8,40
+        LLIURAMENT EFECTIU 20,00
+        DEVOLUCIÓ 11,60
+        IVA BASE IMPOSABLE (€) QUOTA (€)
+        4% 3,00 0,12
+        10% 4,80 0,48
+        TOTAL 7,80 0,60"""
+    private fun cat(t: String, conf: Float = .4f) = ReceiptParser.parse(t.trimIndent().lines().map { TextRow(it, conf) }, base.stores, date("28/12/2026"))
+
+    @Test fun elTotalNoEsLaBaseDeLIva() {
+        cat(catala).let { p -> assertEquals("store_mercadona", p.storeId); assertEquals(840, p.total); assertTrue(p.totalSure); assertEquals(6, p.lines.size, p.lines.toString()); assertEquals("LLET TROPICAL", p.lines[0].name); assertEquals(0, p.lines.count { it.low }, "si tot quadra al cèntim no cal revisar línia per línia") }
+        // Totes les maneres en què l'OCR pot espatllar la fila del total.
+        for ((a, b) in listOf("TOTAL (€) 8,40" to "TOTAL (€)", "TOTAL (€) 8,40" to "T0TAI (€)\n        8,40", "TOTAL (€) 8,40" to "8,40", "TOTAL (€) 8,40\n" to "", "TOTAL (€) 8,40\n        LLIURAMENT EFECTIU 20,00\n        DEVOLUCIÓ 11,60" to "TOTAL (€)\n        LLIURAMENT EFECTIU")) {
+            assertTrue(a in catala, a); val p = cat(catala.replace(a, b)); assertEquals(840, p.total, b); assertEquals(6, p.lines.size, "$b ${p.lines}") }
+        // Només s'ha llegit la base: val més dir que no s'ha trobat que donar una xifra falsa.
+        cat(catala.replace("TOTAL (€) 8,40\n        LLIURAMENT EFECTIU 20,00\n        DEVOLUCIÓ 11,60\n", "").replace("TOTAL 7,80 0,60", "TOTAL 7,80")).let { assertNull(it.total); assertFalse(it.totalSure) }
+    }
+
+    @Test fun elTotalSegueixLesLiniesRevisades() {
+        val p = cat(catala); val d = ReceiptBuilder.draft(base, p.copy(total = 780, totalSure = false), date("28/12/2026"), null)
+        assertEquals(780, d.expense.totalCents); assertEquals(840, d.totalAfterReview(d.lines, 780, false)); assertEquals(720, d.totalAfterReview(d.lines.drop(1), 840, false)); assertEquals(500, d.totalAfterReview(d.lines, 500, true), "el que escriu l'usuari mana")
+        // Falta una línia, però el pagament confirma el total: es manté i es veu la diferència.
+        val m = cat(catala.replace("        1 LLET TROPICAL 1,20\n", "")); assertEquals(840, m.total); assertTrue(m.totalSure); assertEquals(120, m.difference); val e = ReceiptBuilder.draft(base, m, date("28/12/2026"), null); assertEquals(840, e.totalAfterReview(e.lines, 840, false))
+    }
+
+    @Test fun categoriesDelTiquet() { val l = ReceiptBuilder.draft(base, cat(catala), date("28/12/2026"), null).lines.associate { it.line.name to (it.line.categoryId to it.line.subcategoryId) }; assertEquals("cat_neteja", l["GEL WC"]!!.first); assertEquals("cat_alimentacio" to "sub_dolcos", l["XICLET"]) }
+
     @Test fun textLliure() {
         fun t(x: String) = ShoppingText.line(x)!!.let { Triple(it.name, it.qty, it.unit) }
         assertEquals(Triple("Patates", 2.0, MeasureUnit.KG), t("2 kg de patates")); assertEquals(Triple("Llet", 3.0, MeasureUnit.L), t("llet 3 L")); assertEquals(Triple("Oli d'oliva", 470.0, MeasureUnit.ML), t("- Oli d'oliva: 470 ml"))
