@@ -16,14 +16,15 @@ object PageLayout {
         val segs = Rows.group(clean).flatMap { r -> split(r.sortedBy { it.left }) }
         val h = segs.map { it.height }.sorted()[segs.size / 2]
         // Una columna comença on s'alineen a l'esquerra diversos noms. Les quantitats, alineades a la dreta, no en creen cap.
-        val starts = mutableListOf<Pair<Int, Int>>()
-        segs.filter { isName(it.text) }.map { it.left }.sorted().forEach { x -> val l = starts.lastOrNull(); if (l != null && x - l.first <= h) starts[starts.lastIndex] = l.first to l.second + 1 else starts += x to 1 }
-        val min = maxOf(3, segs.count { isName(it.text) } / 12)
-        val cols = starts.filter { it.second >= min }.map { it.first }.ifEmpty { listOf(segs.minOf { it.left }) }
+        // El títol d'un bloc comença una mica més a l'esquerra que els seus productes (on hi ha la casella): compten junts.
+        class Start(val x: Int) { var n = 0; var titled = false }
+        val starts = mutableListOf<Start>(); val names = segs.filter { isName(it.text) }
+        names.sortedBy { it.left }.forEach { g -> val st = starts.lastOrNull()?.takeIf { g.left - it.x <= 3 * h } ?: Start(g.left).also { starts += it }; st.n++; if (TemplateImport.isTitle(g.text)) st.titled = true }
+        // Amb un títol de secció o de dia n'hi ha prou amb un producte; si no, cal que es repeteixi.
+        val cols = starts.filter { it.n >= maxOf(3, names.size / 12) || it.titled && it.n >= 2 }.map { it.x }.ifEmpty { listOf(segs.minOf { it.left }) }
         // Un sagnat dins de la mateixa columna no n'és una de nova: ha d'haver-hi text de l'anterior a la mateixa alçada.
         val real = cols.filterIndexed { i, x -> i == 0 || x - cols[i - 1] > 6 * h }
-        // El títol d'un bloc sol començar una mica més a l'esquerra que els seus productes (on hi ha la casella).
-        segs.forEach { s -> s.column = real.indexOfLast { s.left >= it - (if (isName(s.text)) 3 * h else h) }.coerceAtLeast(0) }
+        segs.forEach { s -> s.column = real.indexOfLast { s.left >= it - h }.coerceAtLeast(0) }
         fun read(l: List<Seg>) = real.indices.flatMap { c -> Rows.group(l.filter { it.column == c }.flatMap { it.words }).sortedBy { r -> r.minOf { it.top } }.map { r -> r.sortedBy { it.left }.joinToString(" ") { it.text } } }
         val heads = segs.filter { TemplateImport.dayOf(it.text) != null }
         // Si els títols de dia són tots a la primera columna, abracen tota l'amplada: es llegeix franja per franja.
@@ -64,6 +65,7 @@ object TemplateImport {
     private val amount = Regex("(?<![\\p{L}\\d.,])($NUM)\\s*(?:[x×]\\s*($NUM)\\s*)?(\\p{L}+(?:·\\p{L}+)?)?", RegexOption.IGNORE_CASE)
     private val free = Regex("^(al gust|a gust|opcional|una mica|un polsim|quantitat al gust|al gusto|c s)$")
 
+    fun isTitle(t: String) = header(t) != null || dayOf(t) != null
     fun isFreeAmount(t: String) = free.matches(TextMatch.norm(t))
 
     /** Nom del dia si la línia és un títol de dia ("DILLUNS", "Dimarts 5 de gener", "Llista de dimecres", "Dia 3"). */

@@ -51,6 +51,12 @@ class TemplateImportTest {
         val d = TemplateImport.parse(PageLayout.lines(two(500, "DILLUNS", 100) + two(1500, "DIMARTS", 200))); assertEquals(listOf("Dilluns", "Dimarts"), d.groups.map { it.name }); d.groups.forEach { assertEquals(6, it.items.size) }; assertEquals(200.0, d.groups[1].items.first { it.name == "Gouda" }.qty)
     }
 
+    @Test fun columnaAmbPocsProductes() {
+        fun block(x: Int, y: Int, t: String, vararg p: Pair<String, String>) = arrayOf(Triple(x, y, t)) + p.flatMapIndexed { i, (n, q) -> listOf(Triple(x + 160, y + 250 * (i + 1), n), Triple(x + 2600 - q.length * 60, y + 250 * (i + 1), q)) }
+        val w = page(Triple(270, 300, "Dimarts"), *block(340, 1000, "Fruita i verdura", "Patates" to "250 g", "Enciam" to "30 g"), *block(3120, 1000, "Lactis i formatges", "Mató" to "150 g"))
+        val g = TemplateImport.parse(PageLayout.lines(w)).groups.single(); assertEquals(listOf("Patates" to "Fruita i verdura", "Enciam" to "Fruita i verdura", "Mató" to "Lactis i formatges"), g.items.map { it.name to it.section })
+    }
+
     @Test fun setmanaSenceraDeDiesUnSotaLAltre() {
         val names = listOf("Dilluns", "Dimarts", "Dimecres", "Dijous", "Divendres", "Dissabte", "Diumenge")
         val d = TemplateImport.parse(names.chunked(3).flatMap { pg -> PageLayout.lines(page(*pg.flatMapIndexed { i, n -> col(300, 300 + i * 1000, n, *a).toList() }.toTypedArray())) }); assertEquals(names, d.groups.map { it.name }); assertTrue(d.groups.all { it.items.size == 3 })

@@ -78,7 +78,7 @@ class SyncDeviceTest {
         // Plantilles importades: arriben a l'altre mòbil, s'hi editen, s'hi dupliquen i s'hi eliminen.
         suspend fun Phone.tpl() = repo.everything().filter { !it.deleted }.let { l -> Snapshot(templates = l.filterIsInstance<Template>(), templateItems = l.filterIsInstance<TemplateItem>(), lists = l.filterIsInstance<ShoppingList>()) }
         a.repo.save(TemplateImport.toEntities(a.tpl(), TemplateImport.parseText("Dilluns\nPit de pollastre 600 g\nDimarts\nPit de pollastre 0,5 kg").groups)); a.ok(); b.ok()
-        val t = b.tpl(); val ids = t.templates.filter { it.name in setOf("Dilluns", "Dimarts") }.map { it.id }; assertEquals(2, ids.size); Shopping.combineTemplates(t, ids).single().item.let { assertEquals(1.1, it.qty); assertEquals(MeasureUnit.KG, it.unit) }
+        val t = b.tpl(); val ids = t.templates.filter { it.name in setOf("Dilluns", "Dimarts") }.sortedBy { it.sort }.map { it.id }; assertEquals(2, ids.size); Shopping.combineTemplates(t, ids).single().item.let { assertEquals(1.1, it.qty); assertEquals(MeasureUnit.KG, it.unit) }
         b.repo.save(t.templateItems.first { it.templateId == ids[0] }.copy(qty = 650.0)); b.repo.save(Shopping.duplicate(t, t.templates.first { it.id == ids[0] })); b.repo.save(t.templates.first { it.id == ids[1] }.copy(deleted = true)); b.ok(); a.ok()
         a.tpl().let { x -> assertEquals(650.0, x.templateItems.first { it.templateId == ids[0] }.qty); assertTrue(x.templates.any { it.name == "Dilluns (còpia)" }); assertTrue(x.templates.none { it.name == "Dimarts" }) }
         // El mateix tiquet escanejat dues vegades.
